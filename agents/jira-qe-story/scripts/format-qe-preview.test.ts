@@ -221,6 +221,32 @@ describe("formatPreview", () => {
     expect(preview).toContain("clone-wizard.spec.ts");
   });
 
+  it("includes Fix Version when fix_versions is set", () => {
+    const preview = formatPreview({
+      ...validDraft,
+      fix_versions: ["OCP 4.20"],
+    });
+    expect(preview).toContain("**Fix Version:** OCP 4.20");
+  });
+
+  it("joins multiple fix_versions with comma", () => {
+    const preview = formatPreview({
+      ...validDraft,
+      fix_versions: ["OCP 4.20", "OCP 4.21"],
+    });
+    expect(preview).toContain("**Fix Version:** OCP 4.20, OCP 4.21");
+  });
+
+  it("omits Fix Version when fix_versions is absent", () => {
+    const preview = formatPreview(validDraft);
+    expect(preview).not.toContain("Fix Version");
+  });
+
+  it("omits Fix Version when fix_versions is empty", () => {
+    const preview = formatPreview({ ...validDraft, fix_versions: [] });
+    expect(preview).not.toContain("Fix Version");
+  });
+
   it("omits automation section when empty", () => {
     const preview = formatPreview(validDraft);
     expect(preview).not.toContain("### Automation Suggestions");

@@ -155,6 +155,29 @@ describe("buildIssuePayload", () => {
     }) as { fields: Record<string, unknown> };
     expect(payload.fields.customfield_10028).toBeUndefined();
   });
+
+  it("includes fixVersions when fix_versions is set", () => {
+    const payload = buildIssuePayload({
+      ...draft,
+      fix_versions: ["openshift-5.1"],
+    }) as { fields: Record<string, unknown> };
+    expect(payload.fields.fixVersions).toEqual([{ name: "openshift-5.1" }]);
+  });
+
+  it("omits fixVersions when fix_versions is absent", () => {
+    const payload = buildIssuePayload({
+      ...draft,
+    }) as { fields: Record<string, unknown> };
+    expect(payload.fields.fixVersions).toBeUndefined();
+  });
+
+  it("omits fixVersions when fix_versions is empty", () => {
+    const payload = buildIssuePayload({
+      ...draft,
+      fix_versions: [],
+    }) as { fields: Record<string, unknown> };
+    expect(payload.fields.fixVersions).toBeUndefined();
+  });
 });
 
 describe("parseCliArgs", () => {

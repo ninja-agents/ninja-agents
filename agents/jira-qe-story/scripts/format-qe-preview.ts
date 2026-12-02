@@ -14,6 +14,7 @@ export interface QEStoryDraft {
   story_points: number | null;
   assignee_account_id: string;
   target_project_key: string;
+  fix_versions?: string[];
   automation_suggestions?: string;
 }
 
@@ -182,6 +183,9 @@ export function formatPreview(
   lines.push(`**Priority:** ${draft.priority}`);
   if (draft.story_points !== null) {
     lines.push(`**Story Points:** ${String(draft.story_points)}`);
+  }
+  if (draft.fix_versions && draft.fix_versions.length > 0) {
+    lines.push(`**Fix Version:** ${draft.fix_versions.join(", ")}`);
   }
   if (draft.labels.length > 0) {
     lines.push(`**Labels:** ${draft.labels.join(", ")}`);

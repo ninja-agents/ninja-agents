@@ -15,6 +15,7 @@ interface QEStoryDraft {
   story_points: number | null;
   assignee_account_id: string;
   target_project_key: string;
+  fix_versions?: string[];
 }
 
 interface JiraConfig {
@@ -163,6 +164,9 @@ export function buildIssuePayload(
   }
   if (draft.story_points !== null) {
     fields.customfield_10028 = draft.story_points;
+  }
+  if (draft.fix_versions && draft.fix_versions.length > 0) {
+    fields.fixVersions = draft.fix_versions.map((v) => ({ name: v }));
   }
 
   return { fields };

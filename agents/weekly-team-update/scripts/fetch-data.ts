@@ -37,15 +37,39 @@ interface TeamConfig {
   sprint_name_pattern: string;
   jira: {
     cloud_id: string;
+    team_filter_id?: string;
+    base_url?: string;
     projects: string[];
   };
   gitlab?: {
     api_url?: string;
   };
   external_contributions?: { repos: string[] };
-  products: Array<{ jira_prefixes: string[] }>;
+  products: Array<{ key: string; jira_prefixes: string[] }>;
   engineers: Engineer[];
 }
+
+export interface PendingTypeCounts {
+  bug: number;
+  story: number;
+}
+
+export interface PendingProductCounts {
+  qa: PendingTypeCounts;
+  modified: PendingTypeCounts;
+}
+
+export type PendingCounts = Record<string, PendingProductCounts>;
+
+export const PENDING_PRODUCT_PROJECTS: Record<string, string[]> = {
+  CNV: ["OpenShift Virtualization"],
+  MTA: ["Migration Toolkit for Applications"],
+  MTV: ["Migration Toolkit for Virtualization"],
+  "Networking Console Plugins": ["OpenShift Bugs", "Openshift Networking UI"],
+};
+
+export const QA_STATUS_CLAUSE = "(TESTING, ON_QA)";
+export const MODIFIED_STATUS_CLAUSE = '("Dev Complete", MODIFIED)';
 
 interface GitHubPr {
   engineer: string;
@@ -239,6 +263,169 @@ async function jiraGetIssue(
     console.error(`  Jira issue error for ${key}: ${String(e)}`);
     return {};
   }
+}
+/**
+ * Count Jira issues for a JQL by paginating search/jql.
+ * The enhanced endpoint has no `total`; we count issues across pages.
+ * Returns null only on transport/HTTP error for the first page.
+ */
+export async function jiraCount(jql: string): Promise<number | null> {
+  const auth = Buffer.from(`${JIRA_EMAIL}:${JIRA_API_TOKEN}`).toString(
+    "base64",
+  );
+  const base = `https://${jiraConfig.cloud_id}/rest/api/3/search/jql`;
+  let nextPageToken: string | undefined;
+  let count = 0;
+  for (let page = 0; page < 50; page++) {
+    const params = new URLSearchParams({
+      jql,
+      maxResults: "100",
+      fields: "key",
+    });
+    if (nextPageToken) params.set("nextPageToken", nextPageToken);
+    const url = `${base}?${params}`;
+    try {
+      const res = await fetch(url, {
+        headers: {
+          Authorization: `Basic ${auth}`,
+          Accept: "application/json",
+          "Accept-Language": "en-US",
+        },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) {
+        const body = (await res.text()).slice(0, 300);
+        console.warn(`  WARN: jiraCount JQL error ${res.status}: ${body}`);
+        return page === 0 ? null : count;
+      }
+      const data = (await res.json()) as {
+        issues?: unknown[];
+        nextPageToken?: string;
+        isLast?: boolean;
+      };
+      count += data.issues?.length ?? 0;
+      if (data.isLast) break;
+      nextPageToken = data.nextPageToken;
+      if (!nextPageToken) break;
+    } catch (e) {
+      console.warn(`  WARN: jiraCount transport error: ${String(e)}`);
+      return page === 0 ? null : count;
+    }
+  }
+  return count;
+}
+
+export function buildPendingJql(
+  teamFilterId: string,
+  projectNames: string[],
+  statusClause: string,
+  issuetype: "Bug" | "Story",
+): string {
+  const projectClause = projectNames.map((p) => `"${p}"`).join(", ");
+  return (
+    `filter = ${teamFilterId} and status not in (Closed) ` +
+    `and project in (${projectClause}) ` +
+    `and status in ${statusClause} ` +
+    `and type = ${issuetype}`
+  );
+}
+
+function buildPendingJqlWithoutFilter(
+  projectNames: string[],
+  statusClause: string,
+  issuetype: "Bug" | "Story",
+): string {
+  const projectClause = projectNames.map((p) => `"${p}"`).join(", ");
+  return (
+    `project in (${projectClause}) and status not in (Closed) ` +
+    `and status in ${statusClause} ` +
+    `and type = ${issuetype}`
+  );
+}
+
+export async function fetchPendingCounts(
+  teamFilterId: string | undefined,
+): Promise<{ counts: PendingCounts; filterFallback: boolean }> {
+  const result: PendingCounts = {};
+  for (const key of Object.keys(PENDING_PRODUCT_PROJECTS)) {
+    result[key] = { qa: { bug: 0, story: 0 }, modified: { bug: 0, story: 0 } };
+  }
+  if (!teamFilterId) {
+    console.warn("  WARN: no jira.team_filter_id — skipping pending-counts");
+    return { counts: result, filterFallback: true };
+  }
+  console.log(`\n=== Fetching Pending Counts (filter ${teamFilterId}) ===`);
+  // Awaiting verification is always team-scoped via filter = <id>. No
+  // wholesale probe/fallback: each query is filter-scoped; a single JQL
+  // rejection (null) retries once project-wide for that count only.
+  for (const [productKey, projects] of Object.entries(
+    PENDING_PRODUCT_PROJECTS,
+  )) {
+    const queries: Array<{
+      group: "qa" | "modified";
+      issuetype: "Bug" | "Story";
+      jql: string;
+    }> = [
+      {
+        group: "qa",
+        issuetype: "Bug",
+        jql: buildPendingJql(teamFilterId, projects, QA_STATUS_CLAUSE, "Bug"),
+      },
+      {
+        group: "qa",
+        issuetype: "Story",
+        jql: buildPendingJql(teamFilterId, projects, QA_STATUS_CLAUSE, "Story"),
+      },
+      {
+        group: "modified",
+        issuetype: "Bug",
+        jql: buildPendingJql(
+          teamFilterId,
+          projects,
+          MODIFIED_STATUS_CLAUSE,
+          "Bug",
+        ),
+      },
+      {
+        group: "modified",
+        issuetype: "Story",
+        jql: buildPendingJql(
+          teamFilterId,
+          projects,
+          MODIFIED_STATUS_CLAUSE,
+          "Story",
+        ),
+      },
+    ];
+    for (const q of queries) {
+      let count: number | null = await jiraCount(q.jql);
+      // Only fallback when jiraCount signaled rejection (null); genuine 0 stays 0.
+      if (count === null) {
+        const fallbackClause =
+          q.group === "qa" ? QA_STATUS_CLAUSE : MODIFIED_STATUS_CLAUSE;
+        const retryJql = buildPendingJqlWithoutFilter(
+          projects,
+          fallbackClause,
+          q.issuetype,
+        );
+        const retryCount = await jiraCount(retryJql);
+        if (retryCount !== null) {
+          console.warn(
+            `  WARN: filter ${teamFilterId} rejected for ${productKey}/${q.group}/${q.issuetype}; using fallback count: ${retryCount}`,
+          );
+          count = retryCount;
+        } else {
+          count = 0;
+        }
+      }
+      const field = q.issuetype === "Bug" ? "bug" : "story";
+      result[productKey][q.group][field] = count;
+    }
+    console.log(
+      `  ${productKey}: QA bug=${result[productKey].qa.bug} story=${result[productKey].qa.story} | Modified bug=${result[productKey].modified.bug} story=${result[productKey].modified.story}`,
+    );
+  }
+  return { counts: result, filterFallback: false };
 }
 
 interface ChangelogHistory {
@@ -950,7 +1137,28 @@ async function main(): Promise<void> {
     );
   }
 
-  // --- CUSTOMER ACCOUNTS (union: legacy Account links + SFDC cases property + helper field) ---
+  // --- PENDING COUNTS (ON_QA/TESTING + Modified) for In Progress summary ---
+  {
+    try {
+      const { counts: pendingCounts, filterFallback } =
+        await fetchPendingCounts(jiraConfig.team_filter_id);
+      writeFileSync(
+        resolve(CACHE_DIR, "pending-counts.json"),
+        JSON.stringify({ counts: pendingCounts, filterFallback }, null, 2) +
+          "\n",
+      );
+    } catch (e) {
+      console.warn(`  WARN: pending-counts phase failed: ${String(e)}`);
+      const empty: PendingCounts = {};
+      for (const k of Object.keys(PENDING_PRODUCT_PROJECTS)) {
+        empty[k] = { qa: { bug: 0, story: 0 }, modified: { bug: 0, story: 0 } };
+      }
+      writeFileSync(
+        resolve(CACHE_DIR, "pending-counts.json"),
+        JSON.stringify({ counts: empty, filterFallback: true }, null, 2) + "\n",
+      );
+    }
+  }
 
   console.log("\n=== Extracting Customer Accounts from Issue Links ===");
   const jiraBase = jiraConfig.cloud_id;

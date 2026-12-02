@@ -63,6 +63,11 @@ import {
   type EngineerBlock,
   type CustomerCase,
   type CloneLink,
+  buildPendingJql,
+  buildPendingJqlLink,
+  PENDING_PRODUCT_PROJECTS,
+  QA_STATUS_CLAUSE,
+  MODIFIED_STATUS_CLAUSE,
 } from "../generate-weekly-report.js";
 
 const AGENT_ROOT = resolve(import.meta.dirname, "../..");
@@ -2609,5 +2614,339 @@ describe("formatInProgressSection with waiting duration", () => {
     const output = formatInProgressSection(sections, config);
     expect(output).toContain("(Testing)");
     expect(output).not.toContain("waiting");
+  });
+});
+
+describe("Pending counts: buildPendingJql / buildPendingJqlLink", () => {
+  it("buildPendingJql produces filter, project, status, and type", () => {
+    const jql = buildPendingJql(
+      "100",
+      ["OpenShift Virtualization"],
+      QA_STATUS_CLAUSE,
+      "Bug",
+    );
+    expect(jql).toBe(
+      'filter = 100 and status not in (Closed) and project in ("OpenShift Virtualization") and status in (TESTING, ON_QA) and type = Bug',
+    );
+  });
+
+  it("buildPendingJqlLink encodes JQL into Jira search URL", () => {
+    const link = buildPendingJqlLink(
+      "redhat.atlassian.net",
+      "100",
+      ["OpenShift Virtualization"],
+      QA_STATUS_CLAUSE,
+      "Bug",
+    );
+    expect(link.startsWith("https://redhat.atlassian.net/issues/?jql=")).toBe(
+      true,
+    );
+    const decoded = decodeURIComponent(
+      new URL(link).searchParams.get("jql") ?? "",
+    );
+    expect(decoded).toContain("filter = 100");
+    expect(decoded).toContain("project in (");
+    expect(decoded).toContain('project in ("OpenShift Virtualization")');
+    expect(decoded).toContain("type = Bug");
+  });
+
+  it("buildPendingJqlLink for Networking joins two projects", () => {
+    const projects = PENDING_PRODUCT_PROJECTS["Networking Console Plugins"];
+    const link = buildPendingJqlLink(
+      "redhat.atlassian.net",
+      "100",
+      projects,
+      MODIFIED_STATUS_CLAUSE,
+      "Story",
+    );
+    const decoded = decodeURIComponent(
+      new URL(link).searchParams.get("jql") ?? "",
+    );
+    expect(decoded).toContain('"OpenShift Bugs"');
+    expect(decoded).toContain('"Openshift Networking UI"');
+    expect(decoded).toContain('"Dev Complete"');
+  });
+});
+
+describe("formatInProgressSection with pending counts", () => {
+  function pendingFixture(): Record<
+    string,
+    {
+      qa: { bug: number; story: number };
+      modified: { bug: number; story: number };
+    }
+  > {
+    return {
+      CNV: { qa: { bug: 2, story: 4 }, modified: { bug: 1, story: 0 } },
+      "Networking Console Plugins": {
+        qa: { bug: 0, story: 0 },
+        modified: { bug: 0, story: 0 },
+      },
+      MTA: { qa: { bug: 3, story: 5 }, modified: { bug: 7, story: 2 } },
+    };
+  }
+
+  it("renders blockquote with 4 linked counts per product", () => {
+    const ticket = makeJira({
+      key: "CNV-1",
+      summary: "work",
+      status: "In Progress",
+    });
+    const cfg = makeConfig();
+    const block: EngineerBlock = {
+      name: "Test User",
+      completed_tickets: [],
+      completed_prs: [],
+      in_progress_tickets: [ticket],
+      in_progress_prs: [],
+    };
+    const sections = new Map<string, Map<string, EngineerBlock>>([
+      ["CNV", new Map([["Test User", block]])],
+    ]);
+    const pending = pendingFixture();
+    const output = formatInProgressSection(sections, cfg, undefined, pending);
+    expect(output).toContain("> **Awaiting verification:**");
+    expect(output).toContain("Bugs ON_QA: [2](");
+    expect(output).toContain("Stories ON_QA: [4](");
+    expect(output).toContain("Bugs in Modified: [1](");
+    expect(output).toContain("Stories in Modified: [0](");
+    // Links point to Jira search with encoded JQL (host from config)
+    expect(output).toContain("/issues/?jql=");
+  });
+
+  it("awaiting verification links are filter-scoped", () => {
+    const ticket = makeJira({
+      key: "CNV-1",
+      summary: "work",
+      status: "In Progress",
+    });
+    const cfg = makeConfig();
+    const block: EngineerBlock = {
+      name: "Test User",
+      completed_tickets: [],
+      completed_prs: [],
+      in_progress_tickets: [ticket],
+      in_progress_prs: [],
+    };
+    const sections = new Map<string, Map<string, EngineerBlock>>([
+      ["CNV", new Map([["Test User", block]])],
+    ]);
+    const pending = pendingFixture();
+    const output = formatInProgressSection(sections, cfg, undefined, pending);
+    const blockquote = output.slice(0, output.indexOf("###"));
+    const decodedOutput = decodeURIComponent(blockquote);
+    expect(
+      (
+        decodedOutput.match(
+          /filter = 100 and status not in \(Closed\) and project in \(/g,
+        ) ?? []
+      ).length,
+    ).toBe(4);
+  });
+
+  it("hides blockquote when pendingCounts is null (old cache)", () => {
+    const ticket = makeJira({
+      key: "CNV-1",
+      summary: "work",
+      status: "In Progress",
+    });
+    const cfg = makeConfig();
+    const block: EngineerBlock = {
+      name: "Test User",
+      completed_tickets: [],
+      completed_prs: [],
+      in_progress_tickets: [ticket],
+      in_progress_prs: [],
+    };
+    const sections = new Map<string, Map<string, EngineerBlock>>([
+      ["CNV", new Map([["Test User", block]])],
+    ]);
+    const output = formatInProgressSection(sections, cfg, undefined, null);
+    expect(output).not.toContain("Awaiting verification");
+  });
+
+  it("shows none pending when all four counts are zero", () => {
+    const ticket = makeJira({
+      key: "CNV-1",
+      summary: "work",
+      status: "In Progress",
+    });
+    const cfg = makeConfig();
+    const block: EngineerBlock = {
+      name: "Test User",
+      completed_tickets: [],
+      completed_prs: [],
+      in_progress_tickets: [ticket],
+      in_progress_prs: [],
+    };
+    const sections = new Map<string, Map<string, EngineerBlock>>([
+      ["CNV", new Map([["Test User", block]])],
+    ]);
+    const pending = {
+      CNV: { qa: { bug: 0, story: 0 }, modified: { bug: 0, story: 0 } },
+    } as unknown as Record<
+      string,
+      {
+        qa: { bug: number; story: number };
+        modified: { bug: number; story: number };
+      }
+    >;
+    const output = formatInProgressSection(sections, cfg, undefined, pending);
+    expect(output).toContain("none pending");
+  });
+
+  it("even zero counts are linked", () => {
+    const ticket = makeJira({
+      key: "MTV-1",
+      summary: "work",
+      status: "In Progress",
+    });
+    const cfg = makeConfig();
+    const block: EngineerBlock = {
+      name: "Test User",
+      completed_tickets: [],
+      completed_prs: [],
+      in_progress_tickets: [ticket],
+      in_progress_prs: [],
+    };
+    const sections = new Map<string, Map<string, EngineerBlock>>([
+      ["MTV", new Map([["Test User", block]])],
+    ]);
+    const pending = {
+      MTV: { qa: { bug: 0, story: 1 }, modified: { bug: 0, story: 0 } },
+    } as unknown as Record<
+      string,
+      {
+        qa: { bug: number; story: number };
+        modified: { bug: number; story: number };
+      }
+    >;
+    const output = formatInProgressSection(sections, cfg, undefined, pending);
+    expect(output).toContain("[0](https://");
+  });
+
+  it("omits blockquote for product not in PENDING_PRODUCT_PROJECTS", () => {
+    const ticket = makeJira({
+      key: "OTHER-1",
+      summary: "work",
+      status: "In Progress",
+    });
+    const cfg = makeConfig();
+    const block: EngineerBlock = {
+      name: "Test User",
+      completed_tickets: [],
+      completed_prs: [],
+      in_progress_tickets: [ticket],
+      in_progress_prs: [],
+    };
+    const sections = new Map<string, Map<string, EngineerBlock>>([
+      ["Other", new Map([["Test User", block]])],
+    ]);
+    const pending = pendingFixture();
+    const output = formatInProgressSection(sections, cfg, undefined, pending);
+    expect(output).not.toContain("Awaiting verification");
+  });
+});
+
+describe("formatInProgressSection blockquote heading placement", () => {
+  function pendingFixture2(): Record<
+    string,
+    {
+      qa: { bug: number; story: number };
+      modified: { bug: number; story: number };
+    }
+  > {
+    return {
+      CNV: { qa: { bug: 2, story: 4 }, modified: { bug: 1, story: 0 } },
+      "Networking Console Plugins": {
+        qa: { bug: 0, story: 0 },
+        modified: { bug: 0, story: 0 },
+      },
+      MTA: { qa: { bug: 3, story: 5 }, modified: { bug: 7, story: 2 } },
+    };
+  }
+
+  it("renders blockquote immediately before the product heading", () => {
+    const ticket = makeJira({
+      key: "CNV-1",
+      summary: "work",
+      status: "In Progress",
+    });
+    const cfg = makeConfig();
+    cfg.products = [{ key: "CNV", name: "OpenShift Virtualization" } as never];
+    const block: EngineerBlock = {
+      name: "Test User",
+      completed_tickets: [],
+      completed_prs: [],
+      in_progress_tickets: [ticket],
+      in_progress_prs: [],
+    };
+    const sections = new Map<string, Map<string, EngineerBlock>>([
+      ["CNV", new Map([["Test User", block]])],
+    ]);
+    const pending = pendingFixture2();
+    const output = formatInProgressSection(sections, cfg, undefined, pending);
+    const aqIdx = output.indexOf("Awaiting verification");
+    const headingIdx = output.indexOf("### CNV");
+    expect(aqIdx).toBeGreaterThan(-1);
+    expect(headingIdx).toBeGreaterThan(-1);
+    expect(aqIdx).toBeLessThan(headingIdx);
+    expect(output.split("Awaiting verification").length - 1).toBe(1);
+    expect(output.slice(aqIdx, headingIdx)).toMatch(/\n\n$/);
+  });
+
+  it("places none pending blockquote above the heading for all-zero counts", () => {
+    const ticket = makeJira({
+      key: "CNV-1",
+      summary: "work",
+      status: "In Progress",
+    });
+    const cfg = makeConfig();
+    cfg.products = [{ key: "CNV", name: "OpenShift Virtualization" } as never];
+    const block: EngineerBlock = {
+      name: "Test User",
+      completed_tickets: [],
+      completed_prs: [],
+      in_progress_tickets: [ticket],
+      in_progress_prs: [],
+    };
+    const sections = new Map<string, Map<string, EngineerBlock>>([
+      ["CNV", new Map([["Test User", block]])],
+    ]);
+    const pending = {
+      CNV: { qa: { bug: 0, story: 0 }, modified: { bug: 0, story: 0 } },
+    } as unknown as Record<
+      string,
+      {
+        qa: { bug: number; story: number };
+        modified: { bug: number; story: number };
+      }
+    >;
+    const output = formatInProgressSection(sections, cfg, undefined, pending);
+    expect(output).toContain("none pending");
+    expect(output.indexOf("none pending")).toBeLessThan(
+      output.indexOf("### CNV"),
+    );
+  });
+
+  it("emits no blockquote when pendingCounts is null", () => {
+    const ticket = makeJira({
+      key: "CNV-1",
+      summary: "work",
+      status: "In Progress",
+    });
+    const cfg = makeConfig();
+    const block: EngineerBlock = {
+      name: "Test User",
+      completed_tickets: [],
+      completed_prs: [],
+      in_progress_tickets: [ticket],
+      in_progress_prs: [],
+    };
+    const sections = new Map<string, Map<string, EngineerBlock>>([
+      ["CNV", new Map([["Test User", block]])],
+    ]);
+    const output = formatInProgressSection(sections, cfg, undefined, null);
+    expect(output).not.toContain("Awaiting verification");
   });
 });

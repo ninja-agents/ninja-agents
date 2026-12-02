@@ -8,6 +8,12 @@ import {
   extractCustomerNamesFromField11283,
   extractSfdcCases,
   buildCustomerCases,
+  jiraCount,
+  buildPendingJql,
+  fetchPendingCounts,
+  PENDING_PRODUCT_PROJECTS,
+  QA_STATUS_CLAUSE,
+  MODIFIED_STATUS_CLAUSE,
 } from "../fetch-data.js";
 
 // --- Test Utilities ---
@@ -994,12 +1000,12 @@ describe("fetch-data integration", () => {
       const accountId = "123456";
       const projects = ["CNV", "OCPBUGS"];
       const projectsClause = projects.map((p) => `"${p}"`).join(", ");
-
       const jql =
         `(assignee = "${accountId}" OR cf[10470] = "${accountId}") ` +
         `AND project in (${projectsClause}) ` +
         `AND updated >= -7d ORDER BY updated DESC`;
 
+      expect(jql).not.toContain("filter =");
       expect(jql).toContain('assignee = "123456"');
       expect(jql).toContain('cf[10470] = "123456"');
       expect(jql).toContain('project in ("CNV", "OCPBUGS")');
@@ -1109,6 +1115,174 @@ describe("fetch-data integration", () => {
       );
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(String(fetchMock.mock.calls[1][0])).toContain("startAt=100");
+    });
+
+    describe("Pending counts (jiraCount / fetchPendingCounts)", () => {
+      it("buildPendingJql shapes JQL with filter, project, status, and type", () => {
+        const jql = buildPendingJql(
+          "99999",
+          ["OpenShift Virtualization"],
+          QA_STATUS_CLAUSE,
+          "Bug",
+        );
+        expect(jql).toBe(
+          'filter = 99999 and status not in (Closed) and project in ("OpenShift Virtualization") and status in (TESTING, ON_QA) and type = Bug',
+        );
+      });
+
+      it("buildPendingJql joins multiple projects", () => {
+        const jql = buildPendingJql(
+          "99999",
+          ["OpenShift Bugs", "Openshift Networking UI"],
+          MODIFIED_STATUS_CLAUSE,
+          "Story",
+        );
+        expect(jql).toContain(
+          'project in ("OpenShift Bugs", "Openshift Networking UI")',
+        );
+        expect(jql).toContain("type = Story");
+        expect(jql).toContain(MODIFIED_STATUS_CLAUSE);
+      });
+
+      it("jiraCount returns count on success and null on JQL error", async () => {
+        fetchMock.mockResolvedValueOnce({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              issues: Array.from({ length: 7 }, (_, i) => ({ key: `K-${i}` })),
+              isLast: true,
+            }),
+        });
+        expect(await jiraCount("project = CNV and type = Bug")).toBe(7);
+        fetchMock.mockResolvedValueOnce({
+          ok: false,
+          status: 400,
+          text: () => Promise.resolve("bad JQL"),
+        });
+        expect(await jiraCount("bad jql")).toBeNull();
+      });
+
+      it("jiraCount returns 0 when issues is missing, null on transport error", async () => {
+        fetchMock.mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({ issues: [], isLast: true }),
+        });
+        expect(await jiraCount("project = CNV and type = Bug")).toBe(0);
+        fetchMock.mockRejectedValueOnce(new Error("timeout"));
+        expect(await jiraCount("project = CNV and type = Bug")).toBeNull();
+      });
+
+      it("fetchPendingCounts issues 16 count queries and maps to product keys", async () => {
+        const totals = [2, 4, 1, 0, 3, 1, 0, 0, 5, 6, 7, 8, 9, 10, 11, 12];
+        for (const t of totals) {
+          fetchMock.mockResolvedValueOnce({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                issues: Array.from({ length: t }, (_, i) => ({
+                  key: `K-${i}`,
+                })),
+                isLast: true,
+              }),
+          });
+        }
+        const { counts: result } = await fetchPendingCounts("99999");
+        // 4 product keys
+        expect(Object.keys(result).sort()).toEqual(
+          Object.keys(PENDING_PRODUCT_PROJECTS).sort(),
+        );
+        expect(result.CNV.qa).toEqual({ bug: 2, story: 4 });
+        expect(result.CNV.modified).toEqual({ bug: 1, story: 0 });
+        // Verify JQLs contain filter, project, status group, and type
+        const jqls = fetchMock.mock.calls.map((c: unknown[]) => String(c[0]));
+        {
+          const decoded = jqls.map((u) => {
+            try {
+              return decodeURIComponent(
+                new URL(u).searchParams.get("jql") ?? "",
+              );
+            } catch {
+              return u;
+            }
+          });
+          expect(
+            decoded.some((j) => j.includes("OpenShift Virtualization")),
+          ).toBe(true);
+        }
+        expect(jqls.length).toBe(16);
+        // Ensure at least one Modified query was issued
+        {
+          const decoded2 = fetchMock.mock.calls.map((c: unknown[]) => {
+            try {
+              return decodeURIComponent(
+                new URL(String(c[0])).searchParams.get("jql") ?? "",
+              );
+            } catch {
+              return String(c[0]);
+            }
+          });
+          expect(decoded2.some((j) => j.includes("Dev Complete"))).toBe(true);
+        }
+      });
+
+      it("fetchPendingCounts returns zeros when teamFilterId is absent", async () => {
+        const { counts: result } = await fetchPendingCounts(undefined);
+        for (const k of Object.keys(PENDING_PRODUCT_PROJECTS)) {
+          expect(result[k]).toEqual({
+            qa: { bug: 0, story: 0 },
+            modified: { bug: 0, story: 0 },
+          });
+        }
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it("fetchPendingCounts keeps genuine zero; falls back only on JQL rejection (null)", async () => {
+        // First call for a product returns genuine 0; retry should NOT fire — count stays 0.
+        // Second call returns null (rejected); fallback project-wide query returns 3.
+        // We prime 16 calls: for CNV qa/Bug (genuine 0), then qa/Story (null -> fallback 5), rest normal.
+        fetchMock.mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({ issues: [], isLast: true }),
+        }); // CNV qa Bug genuine 0
+        fetchMock.mockResolvedValueOnce({
+          ok: false,
+          status: 400,
+          text: () => Promise.resolve("filter not visible"),
+        }); // CNV qa Story rejected
+        fetchMock.mockResolvedValueOnce({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              issues: Array.from({ length: 5 }, (_, i) => ({ key: `K-${i}` })),
+              isLast: true,
+            }),
+        }); // fallback for Story
+        // Remaining 14 calls: zeros
+        for (let i = 0; i < 14; i++)
+          fetchMock.mockResolvedValueOnce({
+            ok: true,
+            json: () => Promise.resolve({ issues: [], isLast: true }),
+          });
+        const { counts: result } = await fetchPendingCounts("99999");
+        expect(result.CNV.qa.bug).toBe(0); // genuine zero preserved
+        expect(result.CNV.qa.story).toBe(5); // fallback applied on rejection
+      });
+
+      it("fetchPendingCounts fallback that also fails yields 0", async () => {
+        fetchMock.mockResolvedValueOnce({
+          ok: false,
+          status: 400,
+          text: () => Promise.resolve("bad filter"),
+        });
+        fetchMock.mockRejectedValueOnce(new Error("network"));
+        for (let i = 0; i < 15; i++)
+          fetchMock.mockResolvedValueOnce({
+            ok: true,
+            json: () => Promise.resolve({ issues: [], isLast: true }),
+          });
+        const { counts: result } = await fetchPendingCounts("99999");
+        expect(result.CNV.qa.bug).toBe(0);
+      });
     });
 
     it("fetchChangelog returns empty on mid-pagination error (no partial)", async () => {

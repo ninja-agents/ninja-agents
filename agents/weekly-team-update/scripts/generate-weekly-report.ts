@@ -88,6 +88,28 @@ export interface CloneLink {
   clone_fix_versions: string[];
 }
 
+export interface PendingTypeCounts {
+  bug: number;
+  story: number;
+}
+
+export interface PendingProductCounts {
+  qa: PendingTypeCounts;
+  modified: PendingTypeCounts;
+}
+
+export type PendingCounts = Record<string, PendingProductCounts>;
+
+export const PENDING_PRODUCT_PROJECTS: Record<string, string[]> = {
+  CNV: ["OpenShift Virtualization"],
+  MTA: ["Migration Toolkit for Applications"],
+  MTV: ["Migration Toolkit for Virtualization"],
+  "Networking Console Plugins": ["OpenShift Bugs", "Openshift Networking UI"],
+};
+
+export const QA_STATUS_CLAUSE = "(TESTING, ON_QA)";
+export const MODIFIED_STATUS_CLAUSE = '("Dev Complete", MODIFIED)';
+
 interface TeamConfig {
   team_name: string;
   report_title: string;
@@ -1410,10 +1432,126 @@ export function formatCompletedSection(
   return lines.join("\n");
 }
 
+// ---------------------------------------------------------------------------
+// Pending counts helpers
+// ---------------------------------------------------------------------------
+
+export function buildPendingJql(
+  teamFilterId: string,
+  projectNames: string[],
+  statusClause: string,
+  issuetype: "Bug" | "Story",
+): string {
+  const projectClause = projectNames.map((p) => `"${p}"`).join(", ");
+  return (
+    `filter = ${teamFilterId} and status not in (Closed) ` +
+    `and project in (${projectClause}) ` +
+    `and status in ${statusClause} ` +
+    `and type = ${issuetype}`
+  );
+}
+
+export function buildPendingJqlWithoutFilter(
+  projectNames: string[],
+  statusClause: string,
+  issuetype: "Bug" | "Story",
+): string {
+  const projectClause = projectNames.map((p) => `"${p}"`).join(", ");
+  return (
+    `project in (${projectClause}) and status not in (Closed) ` +
+    `and status in ${statusClause} ` +
+    `and type = ${issuetype}`
+  );
+}
+
+export function buildPendingJqlLink(
+  cloudId: string,
+  teamFilterId: string,
+  projectNames: string[],
+  statusClause: string,
+  issuetype: "Bug" | "Story",
+): string {
+  const jql = buildPendingJql(
+    teamFilterId,
+    projectNames,
+    statusClause,
+    issuetype,
+  );
+  return `https://${cloudId}/issues/?jql=${encodeURIComponent(jql)}`;
+}
+
+export function buildPendingJqlLinkForReport(
+  cloudId: string,
+  teamFilterId: string,
+  projectNames: string[],
+  statusClause: string,
+  issuetype: "Bug" | "Story",
+  filterFallback: boolean,
+): string {
+  const jql = filterFallback
+    ? buildPendingJqlWithoutFilter(projectNames, statusClause, issuetype)
+    : buildPendingJql(teamFilterId, projectNames, statusClause, issuetype);
+  return `https://${cloudId}/issues/?jql=${encodeURIComponent(jql)}`;
+}
+
+function formatPendingBlockquote(
+  productKey: string,
+  counts: PendingProductCounts | undefined,
+  config: TeamConfig,
+): string | null {
+  if (!counts) return null;
+  const total =
+    counts.qa.bug +
+    counts.qa.story +
+    counts.modified.bug +
+    counts.modified.story;
+  if (total === 0) return "> **Awaiting verification:** none pending";
+  const teamFilterId = config.jira.team_filter_id;
+  if (!teamFilterId) return null;
+  const projects = PENDING_PRODUCT_PROJECTS[productKey];
+  if (!projects) return null;
+  const cloudId = config.jira.cloud_id;
+  const qaBugLink = buildPendingJqlLink(
+    cloudId,
+    teamFilterId,
+    projects,
+    QA_STATUS_CLAUSE,
+    "Bug",
+  );
+  const qaStoryLink = buildPendingJqlLink(
+    cloudId,
+    teamFilterId,
+    projects,
+    QA_STATUS_CLAUSE,
+    "Story",
+  );
+  const modBugLink = buildPendingJqlLink(
+    cloudId,
+    teamFilterId,
+    projects,
+    MODIFIED_STATUS_CLAUSE,
+    "Bug",
+  );
+  const modStoryLink = buildPendingJqlLink(
+    cloudId,
+    teamFilterId,
+    projects,
+    MODIFIED_STATUS_CLAUSE,
+    "Story",
+  );
+  return (
+    `> **Awaiting verification:** Bugs ON_QA: [${counts.qa.bug}](${qaBugLink}) ` +
+    `· Stories ON_QA: [${counts.qa.story}](${qaStoryLink}) ` +
+    `— Bugs in Modified: [${counts.modified.bug}](${modBugLink}) ` +
+    `· Stories in Modified: [${counts.modified.story}](${modStoryLink})`
+  );
+}
+
 export function formatInProgressSection(
   sections: Map<string, Map<string, EngineerBlock>>,
   config: TeamConfig,
   now?: Date,
+  pendingCounts?: PendingCounts | null,
 ): string {
   const lines: string[] = [];
   const productNames = new Map(config.products.map((p) => [p.key, p.name]));
@@ -1432,8 +1570,22 @@ export function formatInProgressSection(
     }
     if (!hasIp) continue;
 
+    // Awaiting-verification blockquote (per product) from pending-counts.json
+    // Render one blank line before the product heading; skip silently if
+    // pendingCounts is absent (old cache); emit "none pending" when present but all zero.
+    if (lines.length === 0) lines.push("");
+    let pendingLine: string | null = null;
+    if (pendingCounts) {
+      pendingLine = formatPendingBlockquote(pk, pendingCounts[pk], config);
+    }
+    if (pendingLine) {
+      lines.push(pendingLine);
+      lines.push("");
+    }
+
     const pn = productNames.get(pk) ?? pk;
-    lines.push(pn !== pk ? `\n### ${pk} (${pn})\n` : `\n### ${pk}\n`);
+    lines.push(pn !== pk ? `### ${pk} (${pn})` : `### ${pk}`);
+    lines.push("");
 
     for (const [engName, block] of engineers) {
       if (
@@ -1953,6 +2105,26 @@ export function main(argv: string[] = process.argv): void {
       });
     }
   }
+  // Optional pending counts (written by fetch-data.ts); absent -> skip blockquotes silently.
+  let pendingCounts: PendingCounts | null = null;
+  const pendingPath = resolve(cacheDir, "pending-counts.json");
+  if (existsSync(pendingPath)) {
+    try {
+      const raw = JSON.parse(readFileSync(pendingPath, "utf-8")) as Record<
+        string,
+        unknown
+      >;
+      // New shape: { counts: PendingCounts, filterFallback: boolean } or legacy flat map
+      if (raw && typeof raw === "object" && "counts" in raw) {
+        pendingCounts = (raw as { counts: PendingCounts }).counts;
+      } else {
+        pendingCounts = raw as unknown as PendingCounts;
+      }
+    } catch {
+      pendingCounts = null;
+    }
+  }
+
   const allPrs = [...githubPrs, ...gitlabMrs];
 
   console.log(`  GitHub PRs: ${githubPrs.length} rows`);
@@ -2154,7 +2326,9 @@ export function main(argv: string[] = process.argv): void {
   );
 
   reportLines.push("## In Progress");
-  reportLines.push(formatInProgressSection(sections, config, windowEnd));
+  reportLines.push(
+    formatInProgressSection(sections, config, windowEnd, pendingCounts),
+  );
 
   const reportText = reportLines.join("\n") + "\n";
 

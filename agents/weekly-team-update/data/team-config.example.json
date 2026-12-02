@@ -9,7 +9,7 @@
   "jira": {
     "cloud_id": "your-site.atlassian.net",
     "team_filter_id": "12345",
-    "base_url": "https://your-site.atlassian.net/browse",
+    "_comment_team_filter_id": "Jira saved filter ID for In Progress pending counts and JQL links; when readable it scopes the counts/links (filter = <id>), otherwise they fall back to project-wide (project in (...)). Omit to skip that line.",
     "projects": ["Project Alpha", "Project Beta"]
   },
   "gitlab": {

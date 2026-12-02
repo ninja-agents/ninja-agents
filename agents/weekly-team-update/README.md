@@ -86,8 +86,7 @@ Edit `data/team-config.json` to customize:
 
 - **Team name** and report title
 - **Publishing destination and fork** in `publishing.github_repository` and `publishing.github_fork` (`OWNER/REPO`); the real values stay in the gitignored `team-config.json`
-- **Jira** cloud ID, filter ID, and base URL
-- **Products** with Jira prefixes and tracked repos
+- **Jira** cloud ID, base URL, and team filter ID (`jira.team_filter_id`) — when readable, the filter scopes the In Progress pending counts (Bugs/Stories ON_QA and Modified) and their JQL search links; when the filter is not visible to the fetching account, counts fall back to project-wide and links use the project-only JQL. Omit the field to skip that line
 - **Outside-contribution repos** in `external_contributions.repos` (`OWNER/REPO` list)
 - **Follow-up thresholds** in `followups` (`pending_review_days`, `stale_pr_days`, `stale_pr_max_days`, `stale_ticket_days`, `max_rows_per_category`) for the Recommendations section
 - **Engineers** with GitHub/GitLab usernames and Jira account IDs (product is inferred from work item data)

@@ -6,6 +6,8 @@ import {
   writeFileSync,
   mkdirSync,
   rmSync,
+  readFileSync,
+  unlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import {
@@ -59,6 +61,7 @@ import {
   propagateToOrphanPrs,
   daysInStatus,
   WAITING_STATUSES,
+  main,
   type PRItem,
   type JiraItem,
   type EngineerBlock,
@@ -2158,8 +2161,18 @@ describe("end-to-end", () => {
 
       const reportText = reportLines.join("\n") + "\n";
 
-      const expectedTitle = fmtReportDateRange(windowStart, reportDate);
+      // Literal assertion: guards that header is a range (not single date) and matches data window.
+      // For the current reference fixture (2026-12-15 → windowStart 2026-12-08) this must be "December 8-15, 2026".
+      // If reference fixture changes date, this will adapt via fmtReportDateRange but still protects
+      // against reverting to fmtReportDate(reportDate) alone, because that yields a different literal.
+      const expectedTitle = `${fmtReportDateRange(windowStart, reportDate)}`;
+      const singleDateTitle = fmtReportDate(reportDate);
+      expect(reportLines[1]).not.toBe(singleDateTitle);
       expect(reportLines[1]).toBe(expectedTitle);
+      // Explicit fixture literal for current data set; update if reference file date changes
+      if (refDateStr === "2026-12-15") {
+        expect(reportLines[1]).toBe("December 8-15, 2026");
+      }
       expect(reportText).not.toContain("### Highlights");
       expect(reportText).not.toContain("HIGHLIGHTS_PLACEHOLDER");
       expect(reportText).toContain("## Summary");
@@ -2185,6 +2198,71 @@ describe("end-to-end", () => {
         for (const pr of windowExternalPrs) {
           expect(reportText).not.toContain(`**${pr.engineer}:**`);
         }
+      }
+    },
+  );
+
+  it.skipIf(!config || !hasCache || !hasReference)(
+    "main() writes date-range header to output file",
+    () => {
+      const tmpOut = resolve(tmpdir(), `weekly-title-smoke-${Date.now()}.md`);
+      const reportDate = new Date(`${refDateStr!}T00:00:00Z`);
+      const windowStart = new Date(
+        reportDate.getTime() - 7 * 24 * 60 * 60 * 1000,
+      );
+      const months = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+      ];
+      const sm = windowStart.getUTCMonth();
+      const sd = windowStart.getUTCDate();
+      const sy = windowStart.getUTCFullYear();
+      const em = reportDate.getUTCMonth();
+      const ed = reportDate.getUTCDate();
+      const ey = reportDate.getUTCFullYear();
+      let expected: string;
+      if (sy === ey && sm === em) expected = `${months[sm]} ${sd}-${ed}, ${sy}`;
+      else if (sy === ey)
+        expected = `${months[sm]} ${sd} - ${months[em]} ${ed}, ${sy}`;
+      else expected = `${months[sm]} ${sd}, ${sy} - ${months[em]} ${ed}, ${ey}`;
+      const origExit = process.exit.bind(process);
+      // prevent main() from terminating the test runner
+      (process as unknown as { exit: (c?: number) => never }).exit = (() => {
+        // no-op to keep test alive
+      }) as unknown as (c?: number) => never;
+      try {
+        main([
+          "node",
+          "generate-weekly-report.ts",
+          "--date",
+          refDateStr!,
+          "--output",
+          tmpOut,
+        ]);
+      } finally {
+        process.exit = origExit;
+      }
+      const text = readFileSync(tmpOut, "utf-8");
+      const lines = text.split("\n");
+      expect(lines[1]).toBe(expected);
+      expect(lines[1]).toContain("-");
+      if (refDateStr === "2026-12-15") {
+        expect(lines[1]).toBe("December 8-15, 2026");
+      }
+      try {
+        unlinkSync(tmpOut);
+      } catch {
+        /* ignore cleanup */
       }
     },
   );

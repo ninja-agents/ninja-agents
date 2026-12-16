@@ -1233,6 +1233,27 @@ export function fmtReportDate(d: Date): string {
   const year = d.getUTCFullYear();
   return `${month} ${day}, ${year}`;
 }
+
+export function fmtReportDateRange(start: Date, end: Date): string {
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+    if (!isNaN(end.getTime())) return fmtReportDate(end);
+    if (!isNaN(start.getTime())) return fmtReportDate(start);
+    return "";
+  }
+  const sm = start.getUTCMonth();
+  const sd = start.getUTCDate();
+  const sy = start.getUTCFullYear();
+  const em = end.getUTCMonth();
+  const ed = end.getUTCDate();
+  const ey = end.getUTCFullYear();
+  if (sy === ey && sm === em) {
+    return `${FULL_MONTH_NAMES[sm]} ${sd}-${ed}, ${sy}`;
+  }
+  if (sy === ey) {
+    return `${FULL_MONTH_NAMES[sm]} ${sd} - ${FULL_MONTH_NAMES[em]} ${ed}, ${sy}`;
+  }
+  return `${FULL_MONTH_NAMES[sm]} ${sd}, ${sy} - ${FULL_MONTH_NAMES[em]} ${ed}, ${ey}`;
+}
 export { WAITING_STATUSES } from "./collector-helpers.js";
 
 const DAY_MS = 86_400_000;
@@ -1570,22 +1591,22 @@ export function formatInProgressSection(
     }
     if (!hasIp) continue;
 
-    // Awaiting-verification blockquote (per product) from pending-counts.json
-    // Render one blank line before the product heading; skip silently if
-    // pendingCounts is absent (old cache); emit "none pending" when present but all zero.
     if (lines.length === 0) lines.push("");
-    let pendingLine: string | null = null;
-    if (pendingCounts) {
-      pendingLine = formatPendingBlockquote(pk, pendingCounts[pk], config);
-    }
-    if (pendingLine) {
-      lines.push(pendingLine);
-      lines.push("");
-    }
-
     const pn = productNames.get(pk) ?? pk;
     lines.push(pn !== pk ? `### ${pk} (${pn})` : `### ${pk}`);
     lines.push("");
+    // Awaiting-verification blockquote directly under heading; skip if absent.
+    if (pendingCounts) {
+      const pendingLine = formatPendingBlockquote(
+        pk,
+        pendingCounts[pk],
+        config,
+      );
+      if (pendingLine) {
+        lines.push(pendingLine);
+        lines.push("");
+      }
+    }
 
     for (const [engName, block] of engineers) {
       if (
@@ -2303,7 +2324,7 @@ export function main(argv: string[] = process.argv): void {
 
   const reportLines: string[] = [
     `# ${config.report_title}`,
-    fmtReportDate(reportDate),
+    fmtReportDateRange(windowStart, reportDate),
     "",
     "## Summary",
     "",

@@ -37,6 +37,7 @@ import {
   organize,
   fmtDate,
   fmtReportDate,
+  fmtReportDateRange,
   fmtPrLink,
   fmtTicketLink,
   fmtTestTaskSummary,
@@ -236,6 +237,38 @@ describe("fmtDate", () => {
 describe("fmtReportDate", () => {
   it("formats full date", () => {
     expect(fmtReportDate(new Date("2026-05-07T00:00:00Z"))).toBe("May 7, 2026");
+  });
+});
+
+describe("fmtReportDateRange", () => {
+  it("same month same year", () => {
+    expect(
+      fmtReportDateRange(
+        new Date("2026-12-09T00:00:00Z"),
+        new Date("2026-12-15T00:00:00Z"),
+      ),
+    ).toBe("December 9-15, 2026");
+  });
+  it("cross-month same year", () => {
+    expect(
+      fmtReportDateRange(
+        new Date("2026-11-28T00:00:00Z"),
+        new Date("2026-12-04T00:00:00Z"),
+      ),
+    ).toBe("November 28 - December 4, 2026");
+  });
+  it("cross-year", () => {
+    expect(
+      fmtReportDateRange(
+        new Date("2025-12-30T00:00:00Z"),
+        new Date("2026-01-05T00:00:00Z"),
+      ),
+    ).toBe("December 30, 2025 - January 5, 2026");
+  });
+  it("falls back to single date when start invalid", () => {
+    expect(
+      fmtReportDateRange(new Date("invalid"), new Date("2026-12-15T00:00:00Z")),
+    ).toBe("December 15, 2026");
   });
 });
 
@@ -2100,7 +2133,7 @@ describe("end-to-end", () => {
 
       const reportLines: string[] = [
         `# ${config!.report_title}`,
-        fmtReportDate(reportDate),
+        fmtReportDateRange(windowStart, reportDate),
         "",
         "## Summary",
         "",
@@ -2125,6 +2158,8 @@ describe("end-to-end", () => {
 
       const reportText = reportLines.join("\n") + "\n";
 
+      const expectedTitle = fmtReportDateRange(windowStart, reportDate);
+      expect(reportLines[1]).toBe(expectedTitle);
       expect(reportText).not.toContain("### Highlights");
       expect(reportText).not.toContain("HIGHLIGHTS_PLACEHOLDER");
       expect(reportText).toContain("## Summary");
@@ -2733,7 +2768,8 @@ describe("formatInProgressSection with pending counts", () => {
     ]);
     const pending = pendingFixture();
     const output = formatInProgressSection(sections, cfg, undefined, pending);
-    const blockquote = output.slice(0, output.indexOf("###"));
+    const headingIdx = output.indexOf("###");
+    const blockquote = output.slice(headingIdx, headingIdx + 2000);
     const decodedOutput = decodeURIComponent(blockquote);
     expect(
       (
@@ -2866,7 +2902,7 @@ describe("formatInProgressSection blockquote heading placement", () => {
     };
   }
 
-  it("renders blockquote immediately before the product heading", () => {
+  it("renders blockquote immediately after the product heading", () => {
     const ticket = makeJira({
       key: "CNV-1",
       summary: "work",
@@ -2890,12 +2926,12 @@ describe("formatInProgressSection blockquote heading placement", () => {
     const headingIdx = output.indexOf("### CNV");
     expect(aqIdx).toBeGreaterThan(-1);
     expect(headingIdx).toBeGreaterThan(-1);
-    expect(aqIdx).toBeLessThan(headingIdx);
+    expect(headingIdx).toBeLessThan(aqIdx);
     expect(output.split("Awaiting verification").length - 1).toBe(1);
-    expect(output.slice(aqIdx, headingIdx)).toMatch(/\n\n$/);
+    expect(output.slice(headingIdx, aqIdx)).toMatch(/\n\n/);
   });
 
-  it("places none pending blockquote above the heading for all-zero counts", () => {
+  it("places none pending blockquote below the heading for all-zero counts", () => {
     const ticket = makeJira({
       key: "CNV-1",
       summary: "work",
@@ -2924,8 +2960,8 @@ describe("formatInProgressSection blockquote heading placement", () => {
     >;
     const output = formatInProgressSection(sections, cfg, undefined, pending);
     expect(output).toContain("none pending");
-    expect(output.indexOf("none pending")).toBeLessThan(
-      output.indexOf("### CNV"),
+    expect(output.indexOf("### CNV")).toBeLessThan(
+      output.indexOf("none pending"),
     );
   });
 

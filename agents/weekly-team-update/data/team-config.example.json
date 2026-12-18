@@ -4,7 +4,12 @@
   "report_title": "My Team - Weekly Report",
   "publishing": {
     "github_repository": "OWNER/REPO",
-    "github_fork": "YOUR_USERNAME/REPO"
+    "github_fork": "YOUR_USERNAME/REPO",
+    "google_docs": {
+      "document_id": "GOOGLE_DOCUMENT_ID",
+      "tab_id": "GOOGLE_DOCUMENT_TAB_ID",
+      "user_google_email": "you@example.com"
+    }
   },
   "jira": {
     "cloud_id": "your-site.atlassian.net",

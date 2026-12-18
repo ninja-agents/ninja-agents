@@ -985,6 +985,117 @@ function supportedVersionsByPrefix(
   return map;
 }
 
+export interface PolicyOffender {
+  row: RecommendationRow;
+  version: string;
+}
+
+export interface PolicyCheckResult {
+  ok: boolean;
+  offenders: PolicyOffender[];
+}
+
+function extractVersionTokens(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\b\d+\.\d+\.z\b/g)) {
+    out.push(normalizeVersionStream(m[0]));
+  }
+  for (const stream of extractReleaseBranchFromTitle(text)) {
+    const normalized = normalizeVersionStream(stream);
+    if (normalized) out.push(normalized);
+  }
+  for (const m of text.matchAll(/release-(\d+\.\d+)\b/gi)) {
+    const normalized = normalizeVersionStream(`${m[1]}.z`);
+    if (normalized) out.push(normalized);
+  }
+  return out.filter(Boolean);
+}
+
+export function assertRecommendationsPolicy(
+  rows: RecommendationRow[],
+  supportedVersions: Map<string, string[]>,
+): PolicyCheckResult {
+  const allowed = new Set<string>();
+  for (const versions of supportedVersions.values()) {
+    for (const v of versions) if (v) allowed.add(v);
+  }
+  if (allowed.size === 0) return { ok: true, offenders: [] };
+  const offenders: PolicyOffender[] = [];
+  for (const row of rows) {
+    const combined = `${row.why} ${row.action}`;
+    for (const version of extractVersionTokens(combined)) {
+      if (!allowed.has(version)) offenders.push({ row, version });
+    }
+  }
+  return { ok: offenders.length === 0, offenders };
+}
+
+export function validateRecommendationsAgainstPolicy(
+  markdown: string,
+  supportedVersions: Map<string, string[]>,
+): PolicyCheckResult {
+  const allowed = new Set<string>();
+  for (const versions of supportedVersions.values()) {
+    for (const v of versions) if (v) allowed.add(v);
+  }
+  if (allowed.size === 0) return { ok: true, offenders: [] };
+  const sectionStart = markdown.indexOf(RECOMMENDATIONS_HEADING);
+  const section = sectionStart === -1 ? "" : markdown.slice(sectionStart);
+  const offenders: PolicyOffender[] = [];
+  for (const match of section.matchAll(/\b\d+\.\d+\.z\b/g)) {
+    const normalized = normalizeVersionStream(match[0]);
+    if (normalized && !allowed.has(normalized)) {
+      offenders.push({
+        row: {
+          category: "Backport",
+          item: "",
+          why: section.slice(
+            Math.max(0, (match.index ?? 0) - 80),
+            (match.index ?? 0) + 80,
+          ),
+          action: "",
+          owner: "",
+          ageDays: 0,
+        },
+        version: normalized,
+      });
+    }
+  }
+  for (const stream of extractReleaseBranchFromTitle(section)) {
+    const normalized = normalizeVersionStream(stream);
+    if (normalized && !allowed.has(normalized)) {
+      offenders.push({
+        row: {
+          category: "Backport",
+          item: "",
+          why: section.slice(0, 160),
+          action: `release-${stream.replace(/\.z$/, "")}`,
+          owner: "",
+          ageDays: 0,
+        },
+        version: normalized,
+      });
+    }
+  }
+  for (const m of section.matchAll(/release-(\d+\.\d+)\b/gi)) {
+    const normalized = normalizeVersionStream(`${m[1]}.z`);
+    if (normalized && !allowed.has(normalized)) {
+      offenders.push({
+        row: {
+          category: "Backport",
+          item: "",
+          why: section.slice(0, 160),
+          action: `release-${m[1]}`,
+          owner: "",
+          ageDays: 0,
+        },
+        version: normalized,
+      });
+    }
+  }
+  return { ok: offenders.length === 0, offenders };
+}
+
 // ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
@@ -1163,6 +1274,19 @@ async function main(): Promise<void> {
     engineerByKey,
     clones,
   });
+  const policy = assertRecommendationsPolicy(
+    recommendations.rows,
+    supportedVersions,
+  );
+  if (!policy.ok) {
+    const offenders = [...new Set(policy.offenders.map((o) => o.version))].join(
+      ", ",
+    );
+    console.error(
+      `${RED}ERROR: Recommendations reference unsupported versions: ${offenders} — update backport.*.supported_versions to match ocp-lifecycle-policy.md${RESET}`,
+    );
+    process.exit(2);
+  }
   const section = renderRecommendations(
     recommendations.rows,
     recommendations.cappedCounts,

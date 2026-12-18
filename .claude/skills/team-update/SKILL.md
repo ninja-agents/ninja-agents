@@ -72,3 +72,9 @@ A weekly report with:
    - Report separately: tickets closed as "Cannot Reproduce", "Won't Do", etc.
 
 3. **Privacy**: Anonymize personal issues, name individuals only for positive highlights
+
+## Optional: Publish full report to Google Docs (OMP only)
+
+After report display, OMP may offer Google Docs publishing when all prerequisites pass: connected/authorized `googleWorkspace`, required tool schemas, valid private `publishing.google_docs` config, and successful destination-tab read. Other clients (Claude Code/Cursor/Codex) do not offer this step; explicit request there returns: `Google Docs publishing is OMP-only in this project. Open this repository in OMP with googleWorkspace connected and authorized; this client's project MCP configuration contains GitHub only.` If OMP missing prerequisite: `Google Docs publishing unavailable: OMP requires a connected and authorized googleWorkspace server and access to the configured document tab.`
+
+When eligible, workflow uses exact displayed report, prepares offline payload (`prepare-google-doc.ts prepare`), inspects tab (`inspect_doc_structure` detailed:true + `get_doc_as_markdown` with comments disabled — save JSON envelope's inner object verbatim, check `inspected_tab_id`/`named_ranges`), runs `preflight` (no-op on `already_published`), previews exact report + destination (`/edit?tab=...` without heading fragment) for separate approval, rereads hash/destination, writes one atomic `batch_update_doc` batch with `mcpArguments`, then reads back and runs `verify`. Never auto-OAuth during generation; never use heading fragment as insertion point; no blind retry; never put document/account constants in tracked text; require both a disposable table-layout probe and complete semantic prepend proof (including nested lists) before production; a matching marker or successful batch response alone is insufficient.

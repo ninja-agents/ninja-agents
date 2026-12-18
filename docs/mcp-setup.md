@@ -1,6 +1,6 @@
 # MCP and Direct API Setup
 
-GitHub is the sole project MCP server. Jira and GitLab access uses direct API commands or existing agent-owned collectors, not additional MCP servers or browser OAuth. The committed manifests contain environment-variable references, never personal tokens.
+The project MCP servers are GitHub and the hosted Google Workspace instance. Jira and GitLab remain direct API commands, not MCP. The committed manifests contain environment-variable references, never personal tokens.
 
 ## Prerequisites
 
@@ -12,11 +12,12 @@ GitHub is the sole project MCP server. Jira and GitLab access uses direct API co
 
 Supply credentials through the environment inherited by the client and its child commands. Never put tokens in command arguments, tracked configuration, reports, or chat. A local secret manager can supply these variables without storing token values in shell profiles.
 
-| Source                     | Required environment                                                          | Configuration                                                                                   |
-| -------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| GitHub MCP                 | `GITHUB_PAT`                                                                  | Committed GitHub-only manifests                                                                 |
-| Jira REST reads and writes | `JIRA_EMAIL`, `JIRA_API_TOKEN`                                                | Site DNS hostname from `jira.cloud_id` (Slack filing: `jira_filing.cloud_id`), not `cloud_uuid` |
-| Optional QE GitLab context | `GITLAB_API_URL` unless `gitlab.api_url` is configured; optional `GITLAB_PAT` | HTTPS API base ending in `/api/v4`                                                              |
+| Source                     | Required environment                                                          | Configuration                                                                                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub MCP                 | `GITHUB_PAT`                                                                  | Committed GitHub-only manifests                                                                                                                    |
+| Google Workspace (hosted)  | —                                                                             | `https://gworkspace.corp.redhat.com/mcp` (stage: `https://gworkspace.corp.stage.redhat.com/mcp`) — OAuth per profile, no env var in tracked config |
+| Jira REST reads and writes | `JIRA_EMAIL`, `JIRA_API_TOKEN`                                                | Site DNS hostname from `jira.cloud_id` (Slack filing: `jira_filing.cloud_id`), not `cloud_uuid`                                                    |
+| Optional QE GitLab context | `GITLAB_API_URL` unless `gitlab.api_url` is configured; optional `GITLAB_PAT` | HTTPS API base ending in `/api/v4`                                                                                                                 |
 
 Existing per-agent Jira apply scripts and the QE creator additionally use the email in their private `jira.user_email` configuration with `JIRA_API_TOKEN`; preserve that configuration when using those writers. Root `jira-rest` commands use the environment email, not that private setting. Already-direct collectors retain their own documented configuration and credentials.
 
@@ -45,6 +46,13 @@ claude
 - **Claude Code:** use `/mcp`; the project's server list contains **github** only.
 - **Cursor:** open Settings > MCP and check the project's **github** connection.
 - **Codex:** trust the project so `.codex/config.toml` loads, then use `codex mcp list` or `/mcp`; the project defines **github** only. Select workflows through `$` or `/skills`.
+
+In OMP: the `.omp/mcp.json` entry is already committed — run `/mcp reload` then `/mcp list` to discover it; use `/mcp add` only if the entry is missing. Complete the browser OAuth flow when prompted, then verify with `/mcp test googleWorkspace`. Distinguish _configured_ (entry in `.omp/mcp.json`), _connected_ (listed by `/mcp list`), _authenticated read_ (successful tab read), and _verified write_ (disposable-doc prepend proof); report which level is actually reached.
+
+**Google Docs publishing (weekly-team-update):** OMP-only optional Step 7 after report display. Offline `prepare-google-doc.ts` commands: `prepare <report.md> <payload.json>` (hash/validate, native batch), `preflight <payload.json> <structure.json> <current.md>` (envelope JSON inner object verbatim; `inspected_tab_id` must match target tab; `named_ranges` object keyed by name; pass `preview_chars:0` if schema supports), `verify <payload.json> <before.md> <after.md>` (semantic prepend check). Full-report native prepend needs exact-target approval, single saved `mcpArguments` batch, hash/destination rereads, single named-range + semantic verification, no blind retry, no auto-OAuth during generation. Require the disposable table-layout probe and complete semantic prepend proof (including nested lists) before production; a successful batch response or marker alone is insufficient.
+
+Workspace tools use the connected OAuth account, not a `user_google_email` argument. The weekly agent keeps that email in private configuration for operator confirmation only. Its saved batch arguments are `{document_id, operations}`. Do not add Google tokens or account-email entries to a keyring updater for this feature.
+Hosted source: [`google_workspace_mcp`](https://gitlab.cee.redhat.com/dmc/ai/mcp-servers/google-workspace-mcp/google_workspace_mcp).
 
 A GitHub read example remains:
 
@@ -91,16 +99,17 @@ Successful `link-issues` creation returns `{}` for Jira's bodyless HTTP 201 resp
 
 ## Project Manifests and Private Files
 
-All four project manifests define only GitHub:
+The OMP project manifest (`.omp/mcp.json`) defines GitHub and Google Workspace; legacy fallback manifests (`.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml`, `plugin-mcp.json`) define GitHub only:
 
 | Client or integration | Manifest             |
 | --------------------- | -------------------- |
+| OMP                   | `.omp/mcp.json`      |
 | Claude Code           | `.mcp.json`          |
 | Cursor                | `.cursor/mcp.json`   |
 | Codex                 | `.codex/config.toml` |
 | Plugin integration    | `plugin-mcp.json`    |
 
-The GitHub HTTP endpoint is `https://api.githubcopilot.com/mcp/`. Claude Code and Cursor resolve `${GITHUB_PAT}`; Codex uses `bearer_token_env_var`. No Jira/GitLab MCP setup is required.
+The GitHub HTTP endpoint is `https://api.githubcopilot.com/mcp/`. Claude Code and Cursor resolve `${GITHUB_PAT}`; Codex uses `bearer_token_env_var`. The hosted Google Workspace endpoint is `https://gworkspace.corp.redhat.com/mcp` (OAuth per profile, no env var). No Jira/GitLab MCP setup is required.
 
 **`.codex/config.toml` is tracked.** Its `.gitignore` entry does not make an already tracked file private. Keep it free of literal credentials and personal/internal configuration. Private team configs, caches, generated reports, research logs, and evidence must stay outside publication. Retain the existing exclusions for both legacy `agents/nmstate-cve-verification/data/output/` and current `agents/cve-verification-console-plugins/data/output/` evidence; renaming a workflow does not make its old outputs safe to publish.
 
@@ -116,4 +125,5 @@ Source assessment needs no registry/image tooling. Separately requested ART imag
 - **Authentication failures:** check variable presence without printing values, repository/project access, and token permissions. Restart the client after changing its inherited environment.
 - **Jira command rejected before transport:** use a DNS hostname for `--site`, supply both Jira variables, and check supported flags with `--help`. Do not use a URL or cloud UUID as the site.
 - **GitLab enrichment unavailable:** check the configured HTTPS `/api/v4` base and access to the selected repository. The command uses MR `scope=all` internally and returns exit 3 rather than partial context on optional-source failure.
+- **Google Workspace not listed / auth failed:** check `.omp/mcp.json` has `googleWorkspace: {type:http, url:https://gworkspace.corp.redhat.com/mcp}`, run `/mcp reload` and `/mcp list`, then `/mcp reauth googleWorkspace` if needed to re-authorize the profile.
 - **TypeScript commands unavailable:** check Node 22+ and installed root dependencies. There is no GitLab stdio server to install or browser Jira OAuth login to perform.

@@ -66,13 +66,14 @@ For CVE checks, invoke `/cve-verification-console-plugins <jira-key-or-url>` (Cl
 
 ## Prerequisites
 
-You need an AI-powered client, Node.js 22+, and installed root dependencies. All four project MCP manifests define GitHub only:
+You need an AI-powered client, Node.js 22+, and installed root dependencies. The OMP project manifest defines GitHub and Google Workspace (hosted); legacy fallback configs define GitHub only — see [docs/mcp-setup.md](docs/mcp-setup.md).
 
-| Data Source | Access                                                                                   | Credentials                                                              |
-| ----------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| **GitHub**  | [GitHub MCP](https://github.com/github/github-mcp-server) and existing direct collectors | `GITHUB_PAT`                                                             |
-| **Jira**    | Direct REST collectors or `scripts/jira-rest.ts`                                         | `JIRA_EMAIL` and `JIRA_API_TOKEN` for reads and writes                   |
-| **GitLab**  | Existing direct collectors; optional QE `scripts/gitlab-read.ts`                         | QE base from `gitlab.api_url` or `GITLAB_API_URL`; optional `GITLAB_PAT` |
+| Data Source          | Access                                                                                              | Credentials                                                                            |
+| -------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| **GitHub**           | [GitHub MCP](https://github.com/github/github-mcp-server) and existing direct collectors            | `GITHUB_PAT`                                                                           |
+| **Google Workspace** | [Hosted Workspace MCP](https://gworkspace.corp.redhat.com/mcp) (Gmail, Drive, Calendar, Docs, etc.) | OAuth via hosted instance — no PAT/token in repo; each profile authorizes on first use |
+| **Jira**             | Direct REST collectors or `scripts/jira-rest.ts`                                                    | `JIRA_EMAIL` and `JIRA_API_TOKEN` for reads and writes                                 |
+| **GitLab**           | Existing direct collectors; optional QE `scripts/gitlab-read.ts`                                    | QE base from `gitlab.api_url` or `GITLAB_API_URL`; optional `GITLAB_PAT`               |
 
 ### Token Setup
 

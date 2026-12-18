@@ -84,6 +84,7 @@ Rules:
 - The script removes backport claims already covered by a Jira fix version, a done clone, or a merged release-branch PR.
 - Never mention a dropped backport version anywhere in the report, including the product summaries.
 - Only versions still present in the report after this step may be described as needing a backport. Take them from the `--- Verified Backport Claims ---` block this step prints, and ignore the `Backport needed` and `Backport risk` lines in the generator context, which predate verification.
+- `backport.*.supported_versions` must match `agents/weekly-team-update/ocp-lifecycle-policy.md` (Full + Maintenance minors only); if a listed minor has left Maintenance, stop and tell the user to update the config. `finalize-report.ts` post-check fails (exit 2) if any Recommendation references a version outside `supported_versions`; fix the config, do not edit Recommendations manually.
 - Never edit the `## Recommendations` section. Re-run the script to regenerate it.
 
 ## Step 4: Write Summary
@@ -146,6 +147,40 @@ npx tsx agents/weekly-team-update/scripts/validate-report-links.ts agents/weekly
 ## Step 6: Display Result
 
 Read and display `agents/weekly-team-update/data/output/weekly-update-{today}.md` to the user.
+
+## Step 7: Publish the full report to Google Docs (OMP only)
+
+Offer this step only on OMP with capability gate passed. Do not auto-launch OAuth during report generation. Keep GitHub publisher (`/team-update-publish`) unchanged — this step publishes the full validated report via Google Docs MCP only after separate approval.
+
+### Capability gate
+
+Check before offering:
+
+- OMP with connected, authorized `googleWorkspace`, required tool schemas (`inspect_doc_structure`, `get_doc_as_markdown`, `get_doc_content`, `batch_update_doc` with native fields), valid private `publishing.google_docs` config (document_id, tab_id, user_google_email), and successful destination-tab read → offer publication after Step 6.
+- OMP missing any prerequisite → keep saved report, do not offer executable publication. Report: `Google Docs publishing unavailable: OMP requires a connected and authorized googleWorkspace server and access to the configured document tab.` Append concrete missing prerequisite without exposing credentials. Explicit setup request may invoke connection steps; generation alone must not launch OAuth or mutate config.
+- Claude Code, Cursor, or Codex → finish report flow without offering Docs publication. If user explicitly requests Docs publishing, refuse only that step: `Google Docs publishing is OMP-only in this project. Open this repository in OMP with googleWorkspace connected and authorized; this client's project MCP configuration contains GitHub only.` Do not add transports or edit other client manifests.
+- Client identity not established → require OMP runtime/bridge present before OMP branch.
+- Before offering a production write, require a successful complete disposable-document semantic readback on the deployed tools, including nested lists, links, tables, marker bounds, and retained content. Passing only the table-layout probe or receiving a successful batch response is insufficient. A failed semantic proof blocks production; do not weaken the verifier or treat a matching marker alone as success.
+
+Gate failure never invalidates the generated report.
+
+The deployed Workspace tools bind the account through OAuth. Keep `user_google_email` in private configuration for operator confirmation against the authorized account; do not send it as a tool argument or request a Google API key. Prepared `mcpArguments` contains only `document_id` and `operations`. Account changes invalidate approval even though the offline compiler cannot inspect the OAuth profile.
+
+### Publication workflow
+
+Uses the exact just-displayed report. If invoked later, identify the particular reviewed report first. Run `validate-report-links.ts <report> --verbose` when not just passed; stop on failure. Expose generator/finalizer warnings in preview.
+
+1. Prepare offline artifact: `npx tsx agents/weekly-team-update/scripts/prepare-google-doc.ts prepare <report.md> <payload.json>` (reads private config, writes 0600 payload under gitignored `data/output/`; never overwrite existing artifact — choose fresh name).
+2. Inspect selected tab: `inspect_doc_structure(..., detailed:true, tab_id:..., preview_chars:0` if deployed schema supports it) — upstream returns envelope `Document structure analysis for <id>:\n\n<JSON>\n\nLink: <url>`; save the actual JSON object inside verbatim to `structure.json` (not rewritten summary). Verify `inspected_tab_id` matches the target tab and `named_ranges` is an object keyed by name with array ranges. Read current tab Markdown with comments disabled: `get_doc_as_markdown(..., tab_id, include_comments:false, comment_mode:"none")`. Save before/readback artifacts only in gitignored `data/output/` with private permissions.
+3. Run `npx tsx agents/weekly-team-update/scripts/prepare-google-doc.ts preflight <payload.json> <structure.json> <current.md>`. `already_published` → no-op; conflict/error → stop without replace/insert; only `ready` proceeds.
+4. Preview exact full report, destination URL (normalized to `/edit?tab=...` without heading fragment), report date, and "insert above all existing tab content; preserve existing entries." Never put document/account constants in tracked workflow text — read from private config.
+5. Ask explicit approval for **this full report at this destination/tab**. Implementation/generation approval is not write permission. Do not invoke GitHub PR, email, sharing, or other destinations.
+6. Immediately before write, recompute source SHA-256 vs artifact, reread destination/markers. If source/target/destination changed since preview, invalidate and re-approve. Do not regenerate report.
+7. Call `batch_update_doc` with exactly saved `mcpArguments` in one atomic batch (see prepare-google-doc.ts reverse block insertion, native styles, single named-range marker). Check tool schema for actual registered name; do not shell-interpolate report text.
+8. Read back named range, tab Markdown, structure. Run `npx tsx agents/weekly-team-update/scripts/prepare-google-doc.ts verify <payload.json> <before.md> <after.md>` and confirm marker occurs once at index 1 with expected width, other tabs unchanged. Report link + observed result only after verification.
+9. On timeout/error, read back before retry. Matching marker/block proves write landed; absence/mismatch does not authorize blind resend. Report uncertain/failed state and stop for fresh approval. Never delete prior entry as rollback.
+
+**Live native-formatting contract:** verify table offsets with `debug_table_structure` on the disposable document's first tab, then require the complete native prepend and semantic readback to pass on a non-first tab. Any nesting/content mismatch blocks production even if the table probe succeeds. A reader defect and a formatting defect are both blockers until verified; never flatten expected nesting to accept a failed readback.
 
 ## Rules
 

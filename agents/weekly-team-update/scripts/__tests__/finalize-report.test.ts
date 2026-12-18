@@ -3,12 +3,14 @@ import {
   parseBackportClaims,
   decideCoverage,
   applyVerdicts,
+  assertRecommendationsPolicy,
   buildRecommendations,
   renderRecommendations,
   upsertSection,
   reconcileBackportClaims,
   formatVerifiedClaims,
   recommendationNow,
+  validateRecommendationsAgainstPolicy,
   DEFAULT_FOLLOWUPS,
   type BackportClaim,
   type CoverageContext,
@@ -818,6 +820,88 @@ describe("reconcileBackportClaims", () => {
 
     expect(once).toBe(context);
     expect(reconcileBackportClaims(once, report)).toBe(once);
+  });
+});
+
+describe("recommendations post-check", () => {
+  function supported(versions: string[]): Map<string, string[]> {
+    return new Map([
+      ["OCPBUGS", versions],
+      ["CNV", versions],
+    ]);
+  }
+
+  it("flags a Recommendation that references an unsupported version", () => {
+    const policy = assertRecommendationsPolicy(
+      [
+        {
+          category: "Backport",
+          item: "[OCPBUGS-1](https://redhat.atlassian.net/browse/OCPBUGS-1)",
+          why: "Needs backport to 4.19.z",
+          action: "Open backport PR to release-4.19",
+          owner: "",
+          ageDays: 2,
+        },
+      ],
+      supported(["4.20.z", "5.0.z"]),
+    );
+
+    expect(policy.ok).toBe(false);
+    expect(policy.offenders.map((o) => o.version)).toContain("4.19.z");
+  });
+
+  it("passes when all versions are allowed", () => {
+    const policy = assertRecommendationsPolicy(
+      [
+        {
+          category: "Backport",
+          item: "[OCPBUGS-1](https://redhat.atlassian.net/browse/OCPBUGS-1)",
+          why: "Needs backport to 4.20.z",
+          action: "Open backport PR to release-4.20",
+          owner: "",
+          ageDays: 2,
+        },
+      ],
+      supported(["4.20.z", "5.0.z"]),
+    );
+
+    expect(policy.ok).toBe(true);
+    expect(policy.offenders).toHaveLength(0);
+  });
+
+  it("normalizes release-4.19 in action to 4.19.z and flags it", () => {
+    const policy = assertRecommendationsPolicy(
+      [
+        {
+          category: "Backport",
+          item: "[OCPBUGS-1](https://redhat.atlassian.net/browse/OCPBUGS-1)",
+          why: "Needs backport",
+          action: "Open backport PR to release-4.19",
+          owner: "",
+          ageDays: 0,
+        },
+      ],
+      supported(["4.20.z", "5.0.z"]),
+    );
+
+    expect(policy.offenders.map((o) => o.version)).toContain("4.19.z");
+  });
+
+  it("validateRecommendationsAgainstPolicy scans markdown Recommendations section", () => {
+    const markdown = [
+      "## Recommendations",
+      "",
+      "| Category | Item | Why | Action | Owner |",
+      "| --- | --- | --- | --- | --- |",
+      "| Backport | [OCPBUGS-1](https://x/1) | Needs backport to 4.19.z | Open backport PR to release-4.19 | Dana |",
+    ].join("\n");
+
+    const policy = validateRecommendationsAgainstPolicy(
+      markdown,
+      supported(["4.20.z", "5.0.z"]),
+    );
+    expect(policy.ok).toBe(false);
+    expect(policy.offenders.some((o) => o.version === "4.19.z")).toBe(true);
   });
 });
 

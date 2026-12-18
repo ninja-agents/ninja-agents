@@ -9,7 +9,7 @@ Generates a leadership-ready weekly status report by querying GitHub, GitLab, an
 - **GitHub and GitLab API tokens** — `GITHUB_PAT` and `GITLAB_PAT` in the environment for the existing direct collector.
 - **GitLab API base** — `gitlab.api_url` in private team config, or `GITLAB_API_URL`.
 
-The report collector uses direct APIs, not MCP. GitHub is the sole project MCP server for workflows that use it, including the separate publish workflow. Set credentials before launching your IDE; never pass secrets in command arguments or print their values. See the [setup guide](../../docs/mcp-setup.md).
+The report collector uses direct APIs, not MCP. GitHub is the sole MCP server in legacy manifests (Claude Code/Cursor/Codex/plugin-mcp); OMP also defines Google Workspace for optional Docs publishing (see `docs/mcp-setup.md`). Publishing is OMP-only, capability-gated, and requires OAuth + verified tab access; other clients retain generation and the separate GitHub publish workflow without offering Docs. Set credentials before launching your IDE; never pass secrets in command arguments or print their values.
 
 ## Usage
 
@@ -89,6 +89,7 @@ Edit `data/team-config.json` to customize:
 - **Jira** cloud ID, base URL, and team filter ID (`jira.team_filter_id`) — when readable, the filter scopes the In Progress pending counts (Bugs/Stories ON_QA and Modified) and their JQL search links; when the filter is not visible to the fetching account, counts fall back to project-wide and links use the project-only JQL. Omit the field to skip that line
 - **Outside-contribution repos** in `external_contributions.repos` (`OWNER/REPO` list)
 - **Follow-up thresholds** in `followups` (`pending_review_days`, `stale_pr_days`, `stale_pr_max_days`, `stale_ticket_days`, `max_rows_per_category`) for the Recommendations section
+- **Backport targets** in `backport.*.supported_versions` — must follow [`ocp-lifecycle-policy.md`](ocp-lifecycle-policy.md) (Full + Maintenance minors only); drop a minor the day its Maintenance ends.
 - **Engineers** with GitHub/GitLab usernames and Jira account IDs (product is inferred from work item data)
 
 To find a Jira account ID, use the root CLI with the DNS hostname from `jira.cloud_id` (not a URL or cloud UUID):
@@ -99,6 +100,10 @@ node --import tsx scripts/jira-rest.ts --site your-site.atlassian.net user-searc
 ```
 
 Read `accountId` from the returned user array. Search by name or email, but email visibility is not required: the stable `accountId`, not an email field, is used in team config. The command handles pagination internally and requires the same environment-only Jira credentials.
+
+## Publishing to Google Docs (OMP only)
+
+Optional full-report native prepend to a configured Docs tab (OMP only). Requires: OMP with connected/authorized `googleWorkspace`, required MCP tool schemas, private `publishing.google_docs` destination, and successful tab read. After display, workflow offers `prepare` → tab inspect (save envelope JSON verbatim, check `inspected_tab_id`/`named_ranges`, include `preview_chars:0` if supported) → `preflight` → exact-target preview/approval → hash+destination reread → single `batch_update_doc` `mcpArguments` batch + named-range/semantic verification. Never auto-OAuth during generation, no blind retry, no heading-fragment target, no document/account constants in tracked files. Require both the disposable table-layout probe and a complete semantic prepend proof (including nested lists) before production; a matching marker or successful batch response alone is insufficient. See [setup](../../docs/mcp-setup.md) and `.claude/agents/weekly-team-update.md` Step 7.
 
 ## File Layout
 

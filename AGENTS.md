@@ -23,6 +23,7 @@ The repo follows a "data collector + deterministic script" pattern: existing age
 | [jira-move-cnv2networking](agents/jira-move-cnv2networking/)                 | Move CNV networking tickets to OCPBUGS (bugs) or the RFE project (feature requests)                            | [README](agents/jira-move-cnv2networking/README.md)         |
 | [jira-fix-version](agents/jira-fix-version/)                                 | Set fixVersions on resolved tickets by tracing merged PR branches                                              | [README](agents/jira-fix-version/README.md)                 |
 | [cve-verification-console-plugins](agents/cve-verification-console-plugins/) | NMState/networking plugin ART public-source assessment; optional pre-GA image metadata/source-label assessment | [README](agents/cve-verification-console-plugins/README.md) |
+| [cnv-ui-epic-refine](agents/cnv-ui-epic-refine/)                             | Create or refine CNV UI Epic with DEV/AUTOMATION/DOC stories to standard                                       | [README](agents/cnv-ui-epic-refine/README.md)               |
 
 ## IDE Support
 

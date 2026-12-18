@@ -1,0 +1,6 @@
+---
+description: CNV UI Epic refinement workflow
+alwaysApply: false
+---
+
+See `.claude/agents/cnv-ui-epic-refine.md` for the canonical cnv-ui-epic-refine workflow. Trigger via agent or CLI inspect/preview/apply.

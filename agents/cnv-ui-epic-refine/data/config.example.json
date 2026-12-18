@@ -1,0 +1,22 @@
+{
+  "jira": { "cloud_id": "your-site.atlassian.net", "project_key": "PROJECT" },
+  "repository": { "path": "../your-plugin" },
+  "fields": {
+    "target_version": "customfield_10001",
+    "activity_type": "customfield_10002"
+  },
+  "activity_type_value": "Your activity option",
+  "components": {
+    "ui": "Your UI component",
+    "doc": "Your documentation component"
+  },
+  "labels": {
+    "ui": ["your-ui-label"],
+    "automation": ["your-automation-label"]
+  },
+  "removed_automation_labels": ["your-retired-trigger"],
+  "assignees": {
+    "epic": { "display_name": "Your Epic owner", "account_id": null },
+    "doc": { "display_name": "Your documentation owner", "account_id": null }
+  }
+}

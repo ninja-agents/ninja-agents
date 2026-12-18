@@ -55,6 +55,7 @@ See [docs/mcp-setup.md](docs/mcp-setup.md) for the full token setup guide and tr
 | [jira-move-cnv2networking](agents/jira-move-cnv2networking/)                 | `/jira-move-cnv2networking`         | `@jira-move-cnv2networking`         | Move CNV networking tickets to OCPBUGS or the RFE project                                                      |
 | [jira-fix-version](agents/jira-fix-version/)                                 | `/jira-fix-version`                 | `@jira-fix-version`                 | Set fixVersions on resolved tickets by tracing merged PR branches                                              |
 | [cve-verification-console-plugins](agents/cve-verification-console-plugins/) | `/cve-verification-console-plugins` | `@cve-verification-console-plugins` | NMState/networking plugin ART public-source assessment; optional pre-GA image metadata/source-label assessment |
+| [cnv-ui-epic-refine](agents/cnv-ui-epic-refine/)                             | `/cnv-ui-epic-refine`               | `@cnv-ui-epic-refine`               | Create or refine CNV UI Epic with DEV/AUTOMATION/DOC stories to standard                                       |
 | _(scaffold a new agent)_                                                     | `/create-agent`                     | copy `agents/_template/`            | Scaffold a new agent with best-practice structure and specs                                                    |
 
 Each agent has its own README with setup and usage instructions.

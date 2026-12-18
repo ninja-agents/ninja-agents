@@ -1108,7 +1108,11 @@ describe("fetch-data integration", () => {
           ok: true,
           json: () => Promise.resolve(second),
         });
-      const histories = await fetchChangelog("CNV-99668", "fake-auth");
+      const histories = await fetchChangelog(
+        "CNV-99668",
+        "fake-auth",
+        "jira.test",
+      );
       expect(histories).toHaveLength(101);
       expect(statusEnteredDate(histories, "Testing")).toBe(
         "2026-10-28T12:05:07.473+0000",
@@ -1153,13 +1157,15 @@ describe("fetch-data integration", () => {
               isLast: true,
             }),
         });
-        expect(await jiraCount("project = CNV and type = Bug")).toBe(7);
+        expect(
+          await jiraCount("project = CNV and type = Bug", "jira.test"),
+        ).toBe(7);
         fetchMock.mockResolvedValueOnce({
           ok: false,
           status: 400,
           text: () => Promise.resolve("bad JQL"),
         });
-        expect(await jiraCount("bad jql")).toBeNull();
+        expect(await jiraCount("bad jql", "jira.test")).toBeNull();
       });
 
       it("jiraCount returns 0 when issues is missing, null on transport error", async () => {
@@ -1167,9 +1173,13 @@ describe("fetch-data integration", () => {
           ok: true,
           json: () => Promise.resolve({ issues: [], isLast: true }),
         });
-        expect(await jiraCount("project = CNV and type = Bug")).toBe(0);
+        expect(
+          await jiraCount("project = CNV and type = Bug", "jira.test"),
+        ).toBe(0);
         fetchMock.mockRejectedValueOnce(new Error("timeout"));
-        expect(await jiraCount("project = CNV and type = Bug")).toBeNull();
+        expect(
+          await jiraCount("project = CNV and type = Bug", "jira.test"),
+        ).toBeNull();
       });
 
       it("fetchPendingCounts issues 16 count queries and maps to product keys", async () => {
@@ -1186,7 +1196,10 @@ describe("fetch-data integration", () => {
               }),
           });
         }
-        const { counts: result } = await fetchPendingCounts("99999");
+        const { counts: result } = await fetchPendingCounts(
+          "99999",
+          "jira.test",
+        );
         // 4 product keys
         expect(Object.keys(result).sort()).toEqual(
           Object.keys(PENDING_PRODUCT_PROJECTS).sort(),
@@ -1226,7 +1239,10 @@ describe("fetch-data integration", () => {
       });
 
       it("fetchPendingCounts returns zeros when teamFilterId is absent", async () => {
-        const { counts: result } = await fetchPendingCounts(undefined);
+        const { counts: result } = await fetchPendingCounts(
+          undefined,
+          "jira.test",
+        );
         for (const k of Object.keys(PENDING_PRODUCT_PROJECTS)) {
           expect(result[k]).toEqual({
             qa: { bug: 0, story: 0 },
@@ -1263,7 +1279,10 @@ describe("fetch-data integration", () => {
             ok: true,
             json: () => Promise.resolve({ issues: [], isLast: true }),
           });
-        const { counts: result } = await fetchPendingCounts("99999");
+        const { counts: result } = await fetchPendingCounts(
+          "99999",
+          "jira.test",
+        );
         expect(result.CNV.qa.bug).toBe(0); // genuine zero preserved
         expect(result.CNV.qa.story).toBe(5); // fallback applied on rejection
       });
@@ -1280,7 +1299,10 @@ describe("fetch-data integration", () => {
             ok: true,
             json: () => Promise.resolve({ issues: [], isLast: true }),
           });
-        const { counts: result } = await fetchPendingCounts("99999");
+        const { counts: result } = await fetchPendingCounts(
+          "99999",
+          "jira.test",
+        );
         expect(result.CNV.qa.bug).toBe(0);
       });
     });
@@ -1308,7 +1330,11 @@ describe("fetch-data integration", () => {
           status: 500,
           text: () => Promise.resolve("err"),
         });
-      const histories = await fetchChangelog("CNV-99668", "fake-auth");
+      const histories = await fetchChangelog(
+        "CNV-99668",
+        "fake-auth",
+        "jira.test",
+      );
       expect(histories).toEqual([]);
     });
   });

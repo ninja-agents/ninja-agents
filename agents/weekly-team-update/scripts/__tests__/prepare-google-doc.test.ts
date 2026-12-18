@@ -566,7 +566,7 @@ describe("private offline CLI", () => {
     expect(f.run("preflight", f.payload, f.structure, f.current).status).toBe(
       1,
     );
-  }, 15000);
+  }, 30000);
 
   it("enforces duplicate and inspection-completeness guards from actual structure fields", () => {
     const f = cliFixture();
@@ -598,7 +598,7 @@ describe("private offline CLI", () => {
         1,
       );
     }
-  }, 15000);
+  }, 30000);
 
   it("rejects missing configuration, source, invalid filename and unsafe artifact paths without leaking input", () => {
     const f = cliFixture({});

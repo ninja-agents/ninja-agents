@@ -154,12 +154,15 @@ interface GitLabMr {
   web_url: string;
 }
 
-// --- Load config ---
+// --- Load config (lazy: tests import pure helpers without real data files) ---
 
-const config = JSON.parse(readFileSync(CONFIG_PATH, "utf-8")) as TeamConfig;
-const engineers = config.engineers;
-const jiraConfig = config.jira;
-const sprintPattern = new RegExp(config.sprint_name_pattern);
+let _config: TeamConfig | undefined;
+function getConfig(): TeamConfig {
+  if (!_config) {
+    _config = JSON.parse(readFileSync(CONFIG_PATH, "utf-8")) as TeamConfig;
+  }
+  return _config;
+}
 
 // --- Auth ---
 
@@ -204,7 +207,7 @@ async function jiraRequest(
   const auth = Buffer.from(`${JIRA_EMAIL}:${JIRA_API_TOKEN}`).toString(
     "base64",
   );
-  const base = `https://${jiraConfig.cloud_id}/rest/api/3/search/jql`;
+  const base = `https://${getConfig().jira.cloud_id}/rest/api/3/search/jql`;
   const params = new URLSearchParams({
     jql,
     maxResults: "100",
@@ -239,7 +242,7 @@ async function jiraGetIssue(
   const auth = Buffer.from(`${JIRA_EMAIL}:${JIRA_API_TOKEN}`).toString(
     "base64",
   );
-  const base = `https://${jiraConfig.cloud_id}/rest/api/3/issue/${key}`;
+  const base = `https://${getConfig().jira.cloud_id}/rest/api/3/issue/${key}`;
   const params = new URLSearchParams({
     expand,
     fields: fields.join(","),
@@ -269,11 +272,14 @@ async function jiraGetIssue(
  * The enhanced endpoint has no `total`; we count issues across pages.
  * Returns null only on transport/HTTP error for the first page.
  */
-export async function jiraCount(jql: string): Promise<number | null> {
+export async function jiraCount(
+  jql: string,
+  jiraHost: string,
+): Promise<number | null> {
   const auth = Buffer.from(`${JIRA_EMAIL}:${JIRA_API_TOKEN}`).toString(
     "base64",
   );
-  const base = `https://${jiraConfig.cloud_id}/rest/api/3/search/jql`;
+  const base = `https://${jiraHost}/rest/api/3/search/jql`;
   let nextPageToken: string | undefined;
   let count = 0;
   for (let page = 0; page < 50; page++) {
@@ -345,6 +351,7 @@ function buildPendingJqlWithoutFilter(
 
 export async function fetchPendingCounts(
   teamFilterId: string | undefined,
+  jiraHost: string,
 ): Promise<{ counts: PendingCounts; filterFallback: boolean }> {
   const result: PendingCounts = {};
   for (const key of Object.keys(PENDING_PRODUCT_PROJECTS)) {
@@ -398,7 +405,7 @@ export async function fetchPendingCounts(
       },
     ];
     for (const q of queries) {
-      let count: number | null = await jiraCount(q.jql);
+      let count: number | null = await jiraCount(q.jql, jiraHost);
       // Only fallback when jiraCount signaled rejection (null); genuine 0 stays 0.
       if (count === null) {
         const fallbackClause =
@@ -408,7 +415,7 @@ export async function fetchPendingCounts(
           fallbackClause,
           q.issuetype,
         );
-        const retryCount = await jiraCount(retryJql);
+        const retryCount = await jiraCount(retryJql, jiraHost);
         if (retryCount !== null) {
           console.warn(
             `  WARN: filter ${teamFilterId} rejected for ${productKey}/${q.group}/${q.issuetype}; using fallback count: ${retryCount}`,
@@ -441,8 +448,9 @@ interface ChangelogHistory {
 export async function fetchChangelog(
   key: string,
   auth: string,
+  jiraHost: string,
 ): Promise<ChangelogHistory[]> {
-  const base = `https://${jiraConfig.cloud_id}/rest/api/3/issue/${key}/changelog`;
+  const base = `https://${jiraHost}/rest/api/3/issue/${key}/changelog`;
   const histories: ChangelogHistory[] = [];
   let startAt = 0;
   let sawError = false;
@@ -563,7 +571,11 @@ function extractSprintName(sprintField: unknown): string {
   const sprints = sprintField as SprintObject[];
 
   for (const s of sprints) {
-    if (s.state === "active" && s.name && sprintPattern.test(s.name)) {
+    if (
+      s.state === "active" &&
+      s.name &&
+      new RegExp(getConfig().sprint_name_pattern).test(s.name)
+    ) {
       return s.name;
     }
   }
@@ -788,7 +800,7 @@ async function main(): Promise<void> {
   const githubPrs: GitHubPr[] = [];
   const seenPrKeys = new Set<string>();
 
-  for (const eng of engineers) {
+  for (const eng of getConfig().engineers) {
     console.log(`  ${eng.name} (${eng.github})...`);
 
     const mergedQuery = `author:${eng.github} is:pr is:merged merged:${SEVEN_DAYS_AGO}..${TODAY}`;
@@ -861,8 +873,10 @@ async function main(): Promise<void> {
     }
   }
 
-  const externalRepos = config.external_contributions?.repos ?? [];
-  const teamLogins = new Set(engineers.map((e) => e.github.toLowerCase()));
+  const externalRepos = getConfig().external_contributions?.repos ?? [];
+  const teamLogins = new Set(
+    getConfig().engineers.map((e) => e.github.toLowerCase()),
+  );
   let externalCount = 0;
   for (const repo of externalRepos) {
     const query = `repo:${repo} is:pr is:merged merged:${SEVEN_DAYS_AGO}..${TODAY}`;
@@ -954,7 +968,9 @@ async function main(): Promise<void> {
     }
   }
 
-  const projectsClause = jiraConfig.projects.map((p) => `"${p}"`).join(", ");
+  const projectsClause = getConfig()
+    .jira.projects.map((p) => `"${p}"`)
+    .join(", ");
   const jiraFields = [
     "summary",
     "status",
@@ -977,7 +993,7 @@ async function main(): Promise<void> {
     "parent",
   ];
 
-  for (const eng of engineers) {
+  for (const eng of getConfig().engineers) {
     console.log(`  ${eng.name} (${eng.jira_account_id.slice(0, 20)}...)...`);
 
     const jql =
@@ -994,7 +1010,7 @@ async function main(): Promise<void> {
       const ticket = parseJiraIssue(issue);
       if (
         ticket.sprint_name &&
-        sprintPattern.test(ticket.sprint_name) &&
+        new RegExp(getConfig().sprint_name_pattern).test(ticket.sprint_name) &&
         !activeSprintName
       ) {
         activeSprintName = ticket.sprint_name;
@@ -1038,7 +1054,11 @@ async function main(): Promise<void> {
     for (const key of waitingKeys) {
       const ticket = jiraTickets.get(key);
       if (!ticket) continue;
-      const histories = await fetchChangelog(key, auth);
+      const histories = await fetchChangelog(
+        key,
+        auth,
+        getConfig().jira.cloud_id,
+      );
       const entered = statusEnteredDate(histories, ticket.status);
       if (entered) {
         ticket.status_entered_date = entered;
@@ -1107,7 +1127,7 @@ async function main(): Promise<void> {
         batch.map(async ([key]) => {
           try {
             const res = await fetch(
-              `https://${jiraConfig.cloud_id}/rest/api/3/issue/${key}/properties/sfdc-cases-links`,
+              `https://${getConfig().jira.cloud_id}/rest/api/3/issue/${key}/properties/sfdc-cases-links`,
               {
                 headers: {
                   Authorization: `Basic ${auth}`,
@@ -1141,7 +1161,10 @@ async function main(): Promise<void> {
   {
     try {
       const { counts: pendingCounts, filterFallback } =
-        await fetchPendingCounts(jiraConfig.team_filter_id);
+        await fetchPendingCounts(
+          getConfig().jira.team_filter_id,
+          getConfig().jira.cloud_id,
+        );
       writeFileSync(
         resolve(CACHE_DIR, "pending-counts.json"),
         JSON.stringify({ counts: pendingCounts, filterFallback }, null, 2) +
@@ -1161,7 +1184,7 @@ async function main(): Promise<void> {
   }
 
   console.log("\n=== Extracting Customer Accounts from Issue Links ===");
-  const jiraBase = jiraConfig.cloud_id;
+  const jiraBase = getConfig().jira.cloud_id;
   const customerCases = buildCustomerCases(jiraTickets, jiraBase);
 
   const ticketsWithCases = new Set(customerCases.map((c) => c.ticket_key)).size;
@@ -1244,7 +1267,8 @@ async function main(): Promise<void> {
 
   console.log("\n=== Fetching GitLab MRs ===");
   const gitlabMrs: GitLabMr[] = [];
-  const GITLAB_API = config.gitlab?.api_url ?? process.env.GITLAB_API_URL ?? "";
+  const GITLAB_API =
+    getConfig().gitlab?.api_url ?? process.env.GITLAB_API_URL ?? "";
 
   if (!GITLAB_API) {
     console.log(
@@ -1253,7 +1277,7 @@ async function main(): Promise<void> {
   } else {
     const gitlabBase = GITLAB_API.split("/api/")[0] + "/";
 
-    for (const eng of engineers) {
+    for (const eng of getConfig().engineers) {
       if (!eng.gitlab) {
         console.log(`  ${eng.name} (no GitLab account configured, skipping)`);
         continue;
@@ -1326,7 +1350,9 @@ async function main(): Promise<void> {
     gitlabCsvLines.join("\n") + "\n",
   );
 
-  const prefixes = config.products.flatMap((product) => product.jira_prefixes);
+  const prefixes = getConfig().products.flatMap(
+    (product) => product.jira_prefixes,
+  );
   const ticketRef = new RegExp(
     "\\b(?:" + prefixes.join("|") + ")-\\d+\\b",
     "g",

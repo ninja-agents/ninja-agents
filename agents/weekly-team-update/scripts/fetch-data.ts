@@ -157,11 +157,18 @@ interface GitLabMr {
 // --- Load config (lazy: tests import pure helpers without real data files) ---
 
 let _config: TeamConfig | undefined;
+let _sprintPattern: RegExp | undefined;
 function getConfig(): TeamConfig {
   if (!_config) {
     _config = JSON.parse(readFileSync(CONFIG_PATH, "utf-8")) as TeamConfig;
   }
   return _config;
+}
+function getSprintPattern(): RegExp {
+  if (!_sprintPattern) {
+    _sprintPattern = new RegExp(getConfig().sprint_name_pattern);
+  }
+  return _sprintPattern;
 }
 
 // --- Auth ---
@@ -571,11 +578,7 @@ function extractSprintName(sprintField: unknown): string {
   const sprints = sprintField as SprintObject[];
 
   for (const s of sprints) {
-    if (
-      s.state === "active" &&
-      s.name &&
-      new RegExp(getConfig().sprint_name_pattern).test(s.name)
-    ) {
+    if (s.state === "active" && s.name && getSprintPattern().test(s.name)) {
       return s.name;
     }
   }
@@ -1010,7 +1013,7 @@ async function main(): Promise<void> {
       const ticket = parseJiraIssue(issue);
       if (
         ticket.sprint_name &&
-        new RegExp(getConfig().sprint_name_pattern).test(ticket.sprint_name) &&
+        getSprintPattern().test(ticket.sprint_name) &&
         !activeSprintName
       ) {
         activeSprintName = ticket.sprint_name;

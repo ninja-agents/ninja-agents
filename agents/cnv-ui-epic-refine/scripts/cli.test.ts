@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   chmod,
+  lstat,
   mkdtemp,
   readFile,
   rm,
@@ -492,6 +493,9 @@ describe("CLI exact approval and sequential execution", () => {
     expect(run.preview.code, run.preview.stderr).toBe(0);
     expect(run.preview.stdout).toContain("Acceptance Criteria");
     expect(run.preview.stdout).toContain("optional");
+    const previewMd = join(run.dir, "preview.md");
+    expect((await lstat(previewMd)).mode & 0o777).toBe(0o600);
+    expect(await readFile(previewMd, "utf8")).toBe(run.preview.stdout);
     expect(f.mutations).toHaveLength(0);
     const result = await applyRun(f, run);
     expect(result.code, result.stderr).toBe(0);

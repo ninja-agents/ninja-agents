@@ -16,10 +16,11 @@ Inspect:
 npm run cnv-ui-epic-refine:inspect -- --config <config> --issue <key-or-url> --output <run>/snapshot.json [--feature <KEY>]
 ```
 
-Preview:
+Preview (also writes `preview.md` (0600) alongside `plan.json` — open it for review):
 
 ```
 npm run cnv-ui-epic-refine:preview -- --snapshot <snap> --draft <draft> --output <run>/plan.json [--select epic,dev,automation,doc] [--include-completed KEY,...]
+code <run>/preview.md
 ```
 
 Apply **only after explicit approval of the displayed exact content/field changes**:
@@ -52,7 +53,7 @@ Epic and DOC use configured active, assignable owners; selected DEV/AUTOMATION a
 
 ## Source insight
 
-Read the local README and relevant `src/` and `playwright/` working-tree files at `repository.path`, resolved from the ninja-agents root. Use `origin` unless the user explicitly names another local remote (for example, `upstream`); keep that selection for the run without changing Git configuration. Inspect provenance with `git -C <path> rev-parse HEAD`, `GIT_OPTIONAL_LOCKS=0 git -C <path> status --short`, and `git -C <path> remote get-url <selected-remote>`. Verify the expected repository identity, accepting HTTPS or equivalent GitHub SSH URLs and normalizing the URL to HTTPS in research metadata. Missing checkout/selected remote or unexpected identity blocks; detached/older local HEAD does not.
+Read the local README and relevant `src/` and `playwright/` working-tree files at `repository.path`, resolved from the ninja-agents root. Use `origin` for repository identity; if `origin` is missing, fall back to `upstream` before requesting an explicit user-named remote. The user may also explicitly name any local remote, which takes precedence; keep that selection for the run without changing Git configuration. Inspect provenance with `git -C <path> rev-parse HEAD`, `GIT_OPTIONAL_LOCKS=0 git -C <path> status --short`, and `git -C <path> remote get-url <selected-remote>`. Verify the expected repository identity, accepting HTTPS or equivalent GitHub SSH URLs and normalizing the URL to HTTPS in research metadata. Missing checkout/selected remote or unexpected identity blocks; detached/older local HEAD does not.
 
 Research records local HEAD, inspection time and only files actually read. Findings start with `Source: local working tree.` and report clean/dirty status and the selected remote name. With uncommitted changes, list inspected changed/untracked source paths and state that HEAD does not capture those edits. Exclude ignored/private/generated content. Reread inspected paths that change during research before finalizing the draft.
 
@@ -64,6 +65,8 @@ Bad: “Add a storage effect in the pagination hook and guarantee persistence,�
 Scope self-check: distinguish Epic benefit, DEV outcomes, AUTOMATION prerequisites/assertions, and DOC user guidance; keep acceptance criteria observable, preserve required versus optional scope, retain human notes/links, and avoid invented backend behavior or documentation paths. Preserve compliant native ADF exactly. Replacements need a concrete deficiency; protected rich subtrees cannot be removed or changed automatically.
 
 ## Gates and recovery
+
+Issue summaries carry no release/version prefix; the release is recorded only in fixVersions and Target Version fields.
 
 Gates: `./node_modules/.bin/tsc --noEmit -p agents/cnv-ui-epic-refine/tsconfig.json`, `npm run lint`, `npm run format:check`, and `npm run cnv-ui-epic-refine:test`.
 

@@ -206,6 +206,31 @@ async function writeExclusive(path: string, value: unknown): Promise<Buffer> {
   await syncDirectory(dirname(resolve(path)));
   return bytes;
 }
+async function writeRaw(path: string, text: string): Promise<Buffer> {
+  await privateDirectory(dirname(resolve(path)));
+  const bytes = Buffer.from(text);
+  let file: FileHandle;
+  try {
+    file = await open(
+      path,
+      constants.O_WRONLY |
+        constants.O_CREAT |
+        constants.O_EXCL |
+        constants.O_NOFOLLOW,
+      0o600,
+    );
+  } catch {
+    return fail("ARTIFACT_EXISTS_OR_UNSAFE", 1);
+  }
+  try {
+    await file.writeFile(bytes);
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+  await syncDirectory(dirname(resolve(path)));
+  return bytes;
+}
 async function freshOutput(path: string): Promise<void> {
   const dir = dirname(resolve(path));
   if (dirname(dir) !== cache) fail("RUN_DIRECTORY_OUTSIDE_CACHE", 1);
@@ -681,9 +706,9 @@ export async function main(
       plan.created_at = deps.now().toISOString();
       validateChangePlan(plan);
       const bytes = await writeExclusive(flags.output, plan);
-      process.stdout.write(
-        `${renderPreview(plan)}\nPlan SHA-256: ${hash(bytes)}\nApproval: yes / select / abort. Changed selection/content/release needs a new plan and approval.\n`,
-      );
+      const previewMd = `${renderPreview(plan)}\nPlan SHA-256: ${hash(bytes)}\nApproval: yes / select / abort. Changed selection/content/release needs a new plan and approval.\n`;
+      await writeRaw(join(dirname(flags.output), "preview.md"), previewMd);
+      process.stdout.write(previewMd);
       return plan.differences.length ? 3 : 0;
     }
     const bytes = await privateBytes(flags.plan);

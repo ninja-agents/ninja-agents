@@ -66,7 +66,7 @@ Snapshot records `collected_at`, resolved config (no credentials), source/featur
 
 ## Step 3 — Inspect local source
 
-Resolve `config.repository.path` from the ninja-agents repository root and read that checkout's working tree only. Use `origin` for repository identity unless the user explicitly names another local remote, such as `upstream`; retain that selection for the run without changing Git configuration. Inspect provenance with `git -C <path> rev-parse HEAD`, `GIT_OPTIONAL_LOCKS=0 git -C <path> status --short`, and `git -C <path> remote get-url <selected-remote>`. These commands identify local HEAD, clean/dirty state and repository identity; they do not establish remote freshness. A detached or older local HEAD is acceptable.
+Resolve `config.repository.path` from the ninja-agents repository root and read that checkout's working tree only. Use `origin` for repository identity; if `origin` is missing, fall back to `upstream` before requesting an explicit user-named remote. The user may also explicitly name any local remote (e.g. `upstream`) which takes precedence; retain that selection for the run without changing Git configuration. Inspect provenance with `git -C <path> rev-parse HEAD`, `GIT_OPTIONAL_LOCKS=0 git -C <path> status --short`, and `git -C <path> remote get-url <selected-remote>`. These commands identify local HEAD, clean/dirty state and repository identity; they do not establish remote freshness. A detached or older local HEAD is acceptable.
 
 Before reading source, verify the selected remote identifies the intended `kubevirt-ui/kubevirt-plugin` repository. Accept `https://github.com/kubevirt-ui/kubevirt-plugin` with optional `.git`, or equivalent GitHub SSH forms `git@github.com:kubevirt-ui/kubevirt-plugin.git` and `ssh://git@github.com/kubevirt-ui/kubevirt-plugin.git` (also with optional `.git`). Normalize the verified identity to `https://github.com/kubevirt-ui/kubevirt-plugin` for research metadata; this URL identifies the repository, not the file-reading location. Missing checkout, missing selected remote or unexpected identity → stop with a prerequisite diagnostic before drafting; the user may identify the intended local remote. Never fall back to GitHub.
 
@@ -137,6 +137,8 @@ When generating or substantively correcting a description, require the following
 - Keep optional behavior optional in every role. Do not manufacture a separate ticket, delivery commitment, release availability, performance threshold, permission requirement, storage mechanism or documentation location.
 - Give every replacement a precise deficiency reason and role rationale. Distinguish repurposing a copied QE placeholder from simply renaming already-automated work. Keep unselected/manual QE obligations intact.
 
+Issue summaries carry no release/version prefix (e.g. no `[CNV vX.Y.Z]`); the release is recorded only in fixVersions and Target Version fields.
+
 ADF validation: nonempty summaries, correct prefixes, valid `AdfDocument{version:1 type:doc}`, substantive body, ≥1 AC under `Acceptance Criteria` heading (ordered/bullet/task list). No exact-copy Epic bodies (whitespace/footer normalized). AI footer `This content was generated with the help of AI.` exactly once per generated document when absent; reject repeated footer.
 
 Good Epic: “Users can choose how many VMs appear on a page so they can review larger inventories. Cross-session persistence remains optional.”
@@ -168,6 +170,8 @@ Scope self-check:
 ```
 npm run cnv-ui-epic-refine:preview -- --snapshot <snap> --draft <draft> --output <run>/plan.json [--select epic,dev,automation,doc] [--include-completed KEY,...]
 ```
+
+Preview also writes `preview.md` (0600) alongside `plan.json`; open it for review: `code <run>/preview.md`.
 
 Help separately: `npm run cnv-ui-epic-refine:inspect -- --help` (same for preview/apply, no credentials).
 
